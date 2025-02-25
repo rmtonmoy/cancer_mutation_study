@@ -1,11 +1,23 @@
 import sys
 import os
+import hashlib
+import multiprocessing
+import numpy as np 
 
 # Add location of the github repo
 PHOSPHORMER_PATH = '/scratch/rm54254/BioInfo/phosformer'
 sys.path.append(PHOSPHORMER_PATH)
 
 import Phosformer
+
+#import cache_manager
+from cms_utils import cache_manager
+
+
+def hash_string(s, algorithm='sha256'):
+    hash_object = hashlib.new(algorithm)
+    hash_object.update(s.encode())
+    return hash_object.hexdigest()
 
 
 def init_phosformer():
@@ -26,16 +38,68 @@ def get_verdict(confidence):
     else:
         return "idk"
 
+def get_precomputed_data(kinase, substrate):
+    # Waste of time. Not needed. Feeling lazy to change cache_manager
+    lock = multiprocessing.Lock() 
+    
+    if(len(kinase) == 0):
+        raise AssertionError("Empty kianse list")
 
-def predict(kinase, substrate, model, tokenizer):
+    kinase_seq = kinase[0]
+    for seq in kinase:
+        if(seq != kinase_seq):
+            raise AssertionError("Not all kinases of a batch are same")
+    
+    output_path = 'phosformer_outputs/' + hash_string(kinase_seq)
+    cache_manager.create_if_not_exists(lock, output_path)    
+    mapping = cache_manager.read_whole_json(lock, output_path)
+
+    ret = np.array([])
+    for q in substrate:
+        if(q not in mapping.keys()):
+            return False, None
+        else:
+            ret = np.append(ret, mapping[q])
+    
+    return True, ret
+
+
+def predict_one(kinase, substrate, model, tokenizer):
     return Phosformer.predict_one(kinase, substrate, model=model, tokenizer=tokenizer)
 
 
-def predict_many(kinase, substrate, model, tokenizer):
-    return Phosformer.predict_many([kinase] * 30000, [substrate] * 30000, model=model, tokenizer=tokenizer)
+'''both kinase and substrate must be a list of strings'''
+def predict_many(kinase, substrate, model, tokenizer, pep_length):
+    # Waste of time. Not needed. Feeling lazy to change cache_manager
+    lock = multiprocessing.Lock() 
 
+    # phosformer only works if there is an STY in the middle of a substrate
+    # This is a way around to that
+    faulty_idx = [idx for idx in range(0, len(substrate)) if substrate[idx][len(substrate[idx])//2] not in ["S", "T"]]
+    for idx in faulty_idx:
+        substrate[idx] = "S" * pep_length
+    
+    found, precomputed_data = get_precomputed_data(kinase, substrate)
+    if found:
+        return precomputed_data
+
+    print("Phosformer: Cache Miss!")
+    print("Okay, switching to GPU power")
+    preds = Phosformer.predict_many(kinase, substrate, model=model, tokenizer=tokenizer)
+    print("Okay, I'm back")
+
+
+    for idx in faulty_idx:
+        preds[idx] = 0.0
+
+    
+    output_path = 'phosformer_outputs/' + hash_string(kinase[0])
+    for index, sub in enumerate(substrate):
+        cache_manager.write_json(lock, output_path, sub, float(preds[index])) # some minor precision-loss
+
+    return preds
 
 
 if __name__ == "__main__":
     model, tokenizer = init_phosformer()
-    print(predict_many("YTNLSYIGEGAYGMVCSAYDNVNKVRVAIKKISPFEHQTYCQRTLREIKILLRFRHENIIGINDIIRAPTIEQMKDVYIVQDLMETDLYKLLKTQHLSNDHICYFLYQILRGLKYIHSANVLHRDLKPSNLLLNTTCDLKICDFGLARVADPDHDHTGFLTEYVATRWYRAPEIMLNSKGYTKSIDIWSVGCILAEMLSNRPIFPGKHYLDQLNHILGILGSPSQEDLNCIINLKARNYLLSLPHKNKVPWNRLFPNADSKALDLLDKMLTFNPHKRIEVEQALAHPYL", "DEKGDSNDDYD", model, tokenizer))
+    print(predict_one("YTNLSYIGEGAYGMVCSAYDNVNKVRVAIKKISPFEHQTYCQRTLREIKILLRFRHENIIGINDIIRAPTIEQMKDVYIVQDLMETDLYKLLKTQHLSNDHICYFLYQILRGLKYIHSANVLHRDLKPSNLLLNTTCDLKICDFGLARVADPDHDHTGFLTEYVATRWYRAPEIMLNSKGYTKSIDIWSVGCILAEMLSNRPIFPGKHYLDQLNHILGILGSPSQEDLNCIINLKARNYLLSLPHKNKVPWNRLFPNADSKALDLLDKMLTFNPHKRIEVEQALAHPYL", "DEKGDSNDDYD", model, tokenizer))

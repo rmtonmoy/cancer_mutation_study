@@ -37,9 +37,9 @@ class mutation:
 
         return  mutation(_id, _uniprot_id, _pos, _prev, _mttd)
 
-    def get_old_peptide(self, start_pos, k):
+    def get_old_peptide(self, start_pos, k, api):
         start_pos = start_pos - 1 # coverting to 0-based indexing
-        seq = api.get_seq_from_uniprot_id(uniprot_id)
+        seq = api.get_seq_from_uniprot_id(self.uniprot_id)
 
 
         pep = ""
@@ -57,16 +57,24 @@ class mutation:
         
         return pep
     
+    '''Returns 0-based location'''
     def get_mod_loc(self, start_pos):
         return self.pos - start_pos 
 
-    def get_new_peptide(self, start_pos, k):
-        old_pep = get_old_peptide(start_pos, k)
-        mod_loc = get_mod_loc(start_pos)
-        return old_pep[ : mod_loc - 1] + self.mttd + old_pep[mod_loc:]
+    def get_new_peptide(self, start_pos, k, api):
+        old_pep = self.get_old_peptide(start_pos, k, api)
+        mod_loc = self.get_mod_loc(start_pos)
+
+        new_pep = ""
+        if(mod_loc != 0):
+            new_pep = new_pep + old_pep[ : mod_loc]
+        new_pep = new_pep + self.mttd 
+        if(mod_loc != k - 1):
+            new_pep = new_pep + old_pep[mod_loc + 1 : ]
+        return new_pep
     
     '''Looking for nearby S/T'''
-    def find_interesting_peptides_start_loc(self, api, peptide_length):
+    def find_interesting_peptides_start_locs(self, api, peptide_length):
         uniprot_id, pos, prev, mttd = self.uniprot_id, self.pos, self.prev, self.mttd
 
         seq = api.get_seq_from_uniprot_id(uniprot_id)

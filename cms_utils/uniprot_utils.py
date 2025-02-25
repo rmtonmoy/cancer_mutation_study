@@ -2,11 +2,16 @@ import requests
 import time
 from tqdm import tqdm
 import sys
-import threading
-#import cache_manager
-from cms_utils import cache_manager
+import multiprocessing
+import warnings
 
-entities = ['estn_to_uniprot', 'uniprot_to_seq']
+#import cache_manager
+#from well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
+
+from cms_utils import cache_manager
+from cms_utils.well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
+
+entities = ['estn_to_uniprot', 'uniprot_to_seq', 'uniprot_to_domain_seq']
 
 class UniProtAPI:
     """Setting up base_url and headers"""
@@ -20,33 +25,72 @@ class UniProtAPI:
             cache_manager.create_if_not_exists(self.lock, entity)
             self.dicts[entity] = cache_manager.read_whole_json(self.lock, entity)
 
-    '''As the name suggests....'''
-    def get_human_kinome():
+    """Fetch and return the domain sequence for the given UniProt accession number."""
+    def get_domain_seq(self, uniprot_id):
+        warnings.warn("Bypassing uniprot: Using curated data from Kannan Lab(TM)")
+        return get_domain_seq_from_id(uniprot_id)
+
+        # To do : Check for conflict between curated data and uniprot
+
+        if uniprot_id in self.dicts['uniprot_to_domain_seq'].keys():
+            return self.dicts['uniprot_to_domain_seq'][uniprot_id]
+
+        """Fetch protein data from the UniProt API."""
+        def get_protein_data(base_url, headers, params):
+            response = requests.get(base_url, headers=headers, params=params)
+            if not response.ok:
+                response.raise_for_status()            
+            return response.json()
+
+        def extract_sequence_part(data, feature_type='Domain'):
+            """Extract the part of the sequence between the start and end positions of a given feature type."""
+            sequence = data.get('sequence', {}).get('value', '')
+            features = data.get('features', [])    
+            if(len(features) > 1):
+                raise AssertionError("Multiple domains in single sequence")
+
+            # Iterate through features and extract domain sequence
+            for feature in features:
+                if feature.get('type') == feature_type:
+                    start_position = feature.get('location', {}).get('start', {}).get('value', 0)
+                    end_position = feature.get('location', {}).get('end', {}).get('value', 0)
+                    
+                    # Make sure the sequence is long enough to cover the required range
+                    if 0 <= start_position < len(sequence) and 0 < end_position <= len(sequence):
+                        # Extract the part of the sequence from start to end
+                        sequence_part = sequence[start_position - 1:end_position]  # Adjust for 1-based indexing
+                        return sequence_part
+            return None
+
+        base_url = f"https://rest.uniprot.org/uniprotkb/{uniprot_id}"
         params = {
-            "query": "taxonomy_id:9606 AND reviewed:true AND ft_domain:protein kinase",
             "fields": [
-                "accession",
-                "protein_families"
-            ],
-            "sort": "accession desc",
-            "size": "500"
+                "sequence",
+                "ft_domain"
+            ]
         }
         headers = {
             "accept": "application/json"
         }
-        base_url = "https://rest.uniprot.org/uniprotkb/search"
 
-        response = requests.get(base_url, headers=headers, params=params)
-        if not response.ok:
-            response.raise_for_status()
-            sys.exit()
+        # Get protein data from UniProt API
+        try:
+            data = get_protein_data(base_url, headers, params)
+        except Exception as e:
+            return f"Error retrieving data: {e}"
 
-        data = response.json()
+        # Extract the domain sequence
+        domain_sequence = extract_sequence_part(data, feature_type='Domain')
 
-        # Extract accession numbers into a list
-        accession_numbers = [{"uniprot_id": entry['primaryAccession'], "similarity_comment": entry['comments'][0]['texts'][0]['value']} for entry in data.get('results', [])]
-        return accession_numbers
-    
+        if domain_sequence:
+            cache_manager.write_json(self.lock, 'uniprot_to_domain_seq', uniprot_id, domain_sequence)
+            return domain_sequence
+        else:
+            print(uniprot_id)
+            raise AssertionError("No domain sequence found")
+            return f"No domain feature found for {uniprot_id}."
+
+
     """Fetch and return the domain sequence for the given UniProt accession number."""
     def get_seq_from_uniprot_id(self, uniprot_id):
         if uniprot_id in self.dicts['uniprot_to_seq'].keys():
@@ -188,9 +232,18 @@ class UniProtAPI:
 
 # Example usage
 if __name__ == "__main__":
-    api = UniProtAPI(threading.Lock())
+    api = UniProtAPI(multiprocessing.Lock())
 
-    # sanity_check
+    #Q8IXL6
+    #print(api.get_domain_seq("Q13627"))
+    #print(api.get_domain_seq("Q13627"))
+    #sys.exit(0)
+
+    for entry in get_well_studied_human_kinase_ids():
+        print(api.get_domain_seq(entry))
+    sys.exit(0)
+
+
     for entity in entities:
         print(f"Length of {entity} dictionary = {len(api.dicts[entity])}")
     #sys.exit(0)

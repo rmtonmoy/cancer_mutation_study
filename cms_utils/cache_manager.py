@@ -10,12 +10,14 @@ def create_if_not_exists(lock, entity):
     with lock:
         path = f"{cache_path}/{entity}.json"
         if os.path.isfile(path) == False:
-            print("oopss")
+            #print("oopss")
             with open(f'{cache_path}/{entity}.json', 'w') as f:
                 json.dump({}, f)
 
 
 def write_json(lock, entity, key, value):
+    #raise AssertionError("Tried to write!")
+
     with lock:
         if key == None or value == None:
             print(key)
