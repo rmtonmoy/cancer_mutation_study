@@ -92,10 +92,14 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length):
     for idx in faulty_idx:
         preds[idx] = 0.0
 
-    
-    output_path = 'phosformer_outputs/' + hash_string(kinase[0])
+    kinase_seq = kinase[0]
+    output_path = 'phosformer_outputs/' + hash_string(kinase_seq)
+    mapping = cache_manager.read_whole_json(lock, output_path)
+
     for index, sub in enumerate(substrate):
-        cache_manager.write_json(lock, output_path, sub, float(preds[index])) # some minor precision-loss
+        mapping[sub] = float(preds[index])
+
+    cache_manager.write_whole_json(lock, output_path, mapping)
 
     return preds
 

@@ -13,7 +13,7 @@ from cms_utils.llm_assistant import chat_with_model
 from cms_utils import phosformer_utils
 from cms_utils import well_studied_kinase_utils
 
-data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
+data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
 schema_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/README_CancerMutationCensus_AllData_v101_GRCh37.txt'
 
 k_value = 11
