@@ -35,5 +35,5 @@ def get_domain_seq_from_id(uniprot_id, fasta_file = curated_dom_seq_path):
 
 
 if __name__ == "__main__":
-    print(len(get_well_studied_human_kinase_ids()))
-    print(get_domain_seq_from_id("Q9P2K8"))
+    #print((get_well_studied_human_kinase_ids()))
+    print(get_domain_seq_from_id("Q2M2I8"))
