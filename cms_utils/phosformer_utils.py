@@ -31,9 +31,9 @@ def init_phosformer():
 
 
 def get_verdict(confidence):
-    if confidence > 0.95:
+    if confidence > 0.50:
         return "Positive"
-    elif confidence < 0.05:
+    elif confidence < 0.50:
         return "Negative"
     else:
         return "Uncertain"

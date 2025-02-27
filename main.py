@@ -79,7 +79,7 @@ def process_mutation_data(mutation_data):
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
     
     #mutation_data = mutation_data[mutation_data['GERP++_RS'] > 4]
-    #mutation_data = mutation_data[mutation_data['MIN_SIFT_SCORE'] < 0.05]
+    mutation_data = mutation_data[mutation_data['MIN_SIFT_SCORE'] < 0.05]
     #mutation_data = mutation_data[mutation_data['CLINVAR_CLNSIG'].str.contains('Pathogenic|Likely pathogenic')]
     print(len(mutation_data))
 
