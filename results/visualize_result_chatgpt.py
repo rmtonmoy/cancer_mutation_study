@@ -56,14 +56,15 @@ def generate_json_page(json_file_path, json_data):
 
     # Iterate over each Uniprot ID and its 3x3 matrix
     for uniprot_id, matrix in json_data.items():
-        html_content += f"<h3>Uniprot ID: {uniprot_id}</h3>"
+        html_content += f'<h3><a href="conv_hulls/{json_file_name}/{uniprot_id}.png">Uniprot ID: {uniprot_id}</a></h3>'
+
         html_content += "<table>"
         
         # Add the header row for the matrix (with an extra column for the row header)
-        html_content += "<tr><td></td><th>Uncertain</th><th>Positive</th><th>Negative</th></tr>"
+        html_content += "<tr><td></td><th>Uncertain(A)</th><th>Positive(A)</th><th>Negative(A)</th></tr>"
         
         # Add data rows for the matrix, with an additional column header in the first column
-        headers = ["Uncertain", "Positive", "Negative"]
+        headers = ["Uncertain(B)", "Positive(B)", "Negative(B)"]
         for i, row in enumerate(matrix):
             html_content += "<tr>"
             
@@ -101,7 +102,7 @@ def generate_index_page(json_files):
     html_content = """
     <html>
     <head>
-        <title>JSON Files List</title>
+        <title>List of Criterias</title>
         <style>
             body {
                 font-family: Arial, sans-serif;
@@ -135,7 +136,7 @@ def generate_index_page(json_files):
         </style>
     </head>
     <body>
-        <h1>List of JSON Files</h1>
+        <h1>List of Criterias</h1>
         <ul>
     """
 
@@ -175,5 +176,5 @@ def main(folder_path):
     print("HTML files have been generated successfully!")
 
 if __name__ == '__main__':
-    folder_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/results'
+    folder_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/results/grouped_by_filters/jsons'
     main(folder_path)
