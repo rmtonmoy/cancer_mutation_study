@@ -12,7 +12,7 @@ import Phosformer
 
 #import cache_manager
 from cms_utils import cache_manager
-
+import copy
 
 def hash_string(s, algorithm='sha256'):
     hash_object = hashlib.new(algorithm)
@@ -81,6 +81,28 @@ def predict_one(kinase, substrate, model, tokenizer):
 def predict_many(kinase, substrate, model, tokenizer, pep_length):
     # Waste of time. Not needed. Feeling lazy to change cache_manager
     lock = multiprocessing.Lock() 
+
+    ''' IMPORTANT NOTICE
+
+        The following two deepcopies are created because:
+        - Phosformer does not work when the middle amino
+          acid is not an S or T. 
+        - But the mutations may change the middle amino
+        - So I initially marked those substrates and passed
+          dummy data to phosformer in their place(all S)
+        - Then when Phosformer returned its predictions, I
+          looped through the marked positions and made those
+          predictions 0 regardless  of what phosformer said
+        - But in the process, I modified the substrates
+        - At the beginning, it was fine because it didn't matter
+        - But later on, when I am making logos, it matters
+        - To make my life easy, I decided to create deepcopies here
+        - A bad engineering choice, but excusable while doing PhD
+        - Thank you for your attention.  
+    '''
+
+    kinase = copy.deepcopy(kinase)
+    substrate = copy.deepcopy(substrate)
 
     # phosformer only works if there is an STY in the middle of a substrate
     # This is a way around to that

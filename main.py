@@ -18,7 +18,7 @@ from cms_utils import phosformer_utils
 from cms_utils import well_studied_kinase_utils
 from cms_utils import convex_hull_utils
 
-data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
+#data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
 #data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
 schema_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/README_CancerMutationCensus_AllData_v101_GRCh37.txt'
 json_result_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/results/grouped_by_filters/jsons'
@@ -91,7 +91,7 @@ def process_mutation_data(mutation_data, criteria):
     elif criteria != "NO_CRITERIA":
         raise AssertionError("Need to fix the criteria term")
 
-    print(len(mutation_data))
+    #print(len(mutation_data))
 
     intr_muts = []
 
@@ -105,11 +105,11 @@ def process_mutation_data(mutation_data, criteria):
 
 def get_interesint_mutations(big_data_path, criteria):
     chunk_size = 20000
-    chunk_iter = pd.read_csv(data_path, sep='\t', chunksize=chunk_size, low_memory=False)    
+    chunk_iter = pd.read_csv(big_data_path, sep='\t', chunksize=chunk_size, low_memory=False)    
     all_intr_muts = []
     total = 0
 
-    with ProcessPoolExecutor(max_workers=20) as executor:
+    with ProcessPoolExecutor(max_workers=3) as executor:
         futures_to_subinfo = [executor.submit(process_mutation_data, smol_data, criteria) for smol_data in chunk_iter]
         
         completed = 0
@@ -126,30 +126,23 @@ def get_interesint_mutations(big_data_path, criteria):
     return all_intr_muts
 
 
-def inspect_change_in_substrate_specificity(big_data_path, criteria = "missing"):
+def inspect_change_in_substrate_specificity(kin_id, dom_num, big_data_path, criteria):
+    print(big_data_path)
     intr_muts = get_interesint_mutations(big_data_path, criteria)
     model, tokenizer = phosformer_utils.init_phosformer()
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
 
-    for index, kinase_id in enumerate(well_studied_kinase_utils.get_well_studied_human_kinase_ids()):
-        # The cluster that I am using
-        # let's me submit at most 20 jobs
-        #if(index % 20 != kin_index):
-            #continue
-        
-        #if index % 20 != kin_index:
-            #continue
-        #if index >= 140:
-            #break
-        
-        #if(index > kin_index):
-        #    break
+    for index, kinase_id in enumerate(well_studied_kinase_utils.get_well_studied_human_kinase_ids()):        
 
+        if kinase_id != kin_id:
+            continue
         print(f"Working with kinase: {kinase_id}")
 
         for seq_no, kinase_seq in enumerate(well_studied_kinase_utils.get_domain_seq_from_id(kinase_id)):
             print(f"Working with domain seq: {kinase_seq}")
-         
+            if seq_no != dom_num:
+                break
+
             batch_kinase = []
             batch_substrate_old = []
             batch_substrate_new = []
@@ -180,19 +173,9 @@ def inspect_change_in_substrate_specificity(big_data_path, criteria = "missing")
                 pnts.append([prediction_old[i], prediction_new[i]])
 
             png_path = f"{convex_hull_path}/{criteria}/{kinase_id}|{seq_no}.png"
-            convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
+            plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
             
-
-            # The following block tracks the count
-            hash_val = phosformer_utils.hash_string(kinase_seq)
-            stats = phosformer_utils.get_stat_dict()            
-            for index in range(0, len(prediction_old)):
-                u = phosformer_utils.get_verdict(prediction_old[index])
-                v = phosformer_utils.get_verdict(prediction_new[index])                
-                stats[(u,v)] = stats[(u,v)] + 1
-            
-            #pprint.pprint(stats, width=4)
-            update_json(f"{json_result_path}/{criteria}.json", f"{kinase_id}|{seq_no}", make_matrix(stats))
+            return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new
             
         
 available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent"]
@@ -204,13 +187,4 @@ def create_folder_for_criterias():
         if not os.path.exists(new_dir):
             os.makedirs(new_dir)
 
-if __name__ == "__main__":
-        
-    # To - do : Add filtering
-    #inspect_change_in_substrate_specificity(data_path, int(sys.argv[1]), sys.argv[2])
-
-    #for kin_index in range(0,7):
-        #inspect_change_in_substrate_specificity(data_path, kin_index, sys.argv[1])
-    create_folder_for_criterias()
-    inspect_change_in_substrate_specificity(data_path, available_criterias[int(sys.argv[1])])
     

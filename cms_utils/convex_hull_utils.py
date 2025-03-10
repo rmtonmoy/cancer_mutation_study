@@ -26,6 +26,7 @@ def save_convex_hull(hull, pnts, path):
 
     cbar.set_label('Counts')
 
+
     for simplex in hull.simplices:
         plt.plot(pnts[simplex, 0], pnts[simplex, 1], 'r-', linewidth=1)  # Red outline
 
@@ -47,8 +48,9 @@ def save_convex_hull(hull, pnts, path):
     plt.ylim(-0.2, 1)
 
     plt.legend()
-    plt.show()
+    #plt.show()
     plt.savefig(path)
+    return plt.gcf()
 
 
 def get_convex_hull(pnts):
@@ -59,9 +61,9 @@ def get_convex_hull(pnts):
 
 def save_convex_hull_from_points(pnts, path):
     h = get_convex_hull(pnts)
-    save_convex_hull(h, np.array(pnts), path)
+    return save_convex_hull(h, np.array(pnts), path)
 
 
 if __name__ == "__main__":
-    pnts = [[0.0, 0.0], [.6, 0.0], [.4, .8], [0.0, .6], [0.5, 0.5]]
+    pnts = [[0.0, 0.0], [.6, 0.0], [.4, .8], [0.0, .6], [0.5, 0.5], [0.2, 0.2]]
     save_convex_hull_from_points(pnts, "output.png")
