@@ -88,6 +88,8 @@ def process_mutation_data(mutation_data, criteria):
         mutation_data = mutation_data[mutation_data['GERP++_RS'] > 4]
     elif criteria == "MIN_SIFT_SCORE_less_than_5_percent":
         mutation_data = mutation_data[mutation_data['MIN_SIFT_SCORE'] < 0.05]
+    elif criteria == "Pathogenic":
+        mutation_data = mutation_data[mutation_data['CLINVAR_CLNSIG'] == "Pathogenic"]
     elif criteria != "NO_CRITERIA":
         raise AssertionError("Need to fix the criteria term")
 
@@ -146,6 +148,8 @@ def inspect_change_in_substrate_specificity(kin_id, dom_num, big_data_path, crit
             batch_kinase = []
             batch_substrate_old = []
             batch_substrate_new = []
+            batch_subs_uniprot = [] 
+
             for entry in intr_muts:
                 mut, start_poses = entry
 
@@ -157,6 +161,7 @@ def inspect_change_in_substrate_specificity(kin_id, dom_num, big_data_path, crit
                         continue
 
                     batch_kinase.append(kinase_seq)
+                    batch_subs_uniprot.append(mut.uniprot_id)
 
                     batch_substrate_old.append(old_pep)                    
                     batch_substrate_new.append(new_pep)
@@ -175,10 +180,10 @@ def inspect_change_in_substrate_specificity(kin_id, dom_num, big_data_path, crit
             png_path = f"{convex_hull_path}/{criteria}/{kinase_id}|{seq_no}.png"
             plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
             
-            return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new
+            return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new, batch_subs_uniprot
             
         
-available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent"]
+available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent", "Pathogenic"]
 
 def create_folder_for_criterias():
     for criteria in available_criterias:
