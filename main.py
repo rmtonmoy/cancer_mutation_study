@@ -14,9 +14,11 @@ from cms_utils import phosformer_utils
 from cms_utils import well_studied_kinase_utils
 
 data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
+#data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
+
 schema_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/README_CancerMutationCensus_AllData_v101_GRCh37.txt'
 
-k_value = 11
+k_value = 15
 STANDARD_AMINO_ACIDS = set("ACDEFGHIKLMNPQRSTVWY-")
 
 def is_valid_peptide(peptide):
@@ -102,10 +104,14 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index):
                     batch_substrate_old.append(old_pep)                    
                     batch_substrate_new.append(new_pep)
             
-            precitions_old = phosformer_utils.predict_many(batch_kinase, batch_substrate_old, model, tokenizer, k_value)
-            precitions_new = phosformer_utils.predict_many(batch_kinase, batch_substrate_new, model, tokenizer, k_value)
+            print(f"Computing predictions for {len(batch_substrate_old)}({len(set(batch_substrate_old))}) substrates")
+            print(f"Computing predictions for {len(batch_substrate_new)}({len(set(batch_substrate_new))}) substrates")
             
-
+            # Following optimization should be removed before further processing
+            substrates = list(set(batch_substrate_old) | set(batch_substrate_new))
+            print(f"Nevermind. Computing predictions for {len(substrates)} substrates")
+            
+            predictions = phosformer_utils.predict_many([batch_kinase[0] for _ in range(len(substrates))], substrates, model, tokenizer, k_value)
 
         
 

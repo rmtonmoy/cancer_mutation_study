@@ -12,16 +12,22 @@ do
 #SBATCH --cpus-per-task=25
 #SBATCH --time=96:00:00
 #SBATCH --mem=10G
-#SBATCH --output=job_output/phosfo_run_${arg1}.%j.out    # Standard output log
-#SBATCH --mail-type=END,FAIL          # Mail events (NONE, BEGIN, END, FAIL, ALL)
-#SBATCH --mail-user=rm54254@uga.edu  # Where to send mail (change username@uga.edu to your email address)
+#SBATCH --output=job_output/phosfo_st__run_${arg1}.%j.out
+#SBATCH --mail-type=END
+#SBATCH --mail-user=rm54254@uga.edu
 
 cd /scratch/rm54254/BioInfo/phosformer/cancer_mutation_study
 
-ml Anaconda3/2024.02-1
+# Explicitly source the user-level Conda script
 source ~/miniconda3/etc/profile.d/conda.sh
-source activate phosformer
 
+# Activate the environment
+conda activate phosformer_st
+
+# Check if transformers is installed and available
+python -c "import transformers; print('Transformers package is available')"
+
+# Run the main Python script
 time python main.py ${arg1}
 EOF
 done

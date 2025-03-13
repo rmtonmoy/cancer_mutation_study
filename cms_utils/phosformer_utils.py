@@ -4,14 +4,29 @@ import hashlib
 import multiprocessing
 import numpy as np 
 
-# Add location of the github repo
-PHOSPHORMER_PATH = '/scratch/rm54254/BioInfo/phosformer'
-sys.path.append(PHOSPHORMER_PATH)
+import os
+import sys
+import hashlib
+import warnings
+sys.dont_write_bytecode=True
 
-import Phosformer
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+import torch
+import copy
 
 #import cache_manager
+#from tokenization_esm import EsmTokenizer
+#from modeling_esm import EsmForSequenceClassificationMHACustom
+
+
 from cms_utils import cache_manager
+from cms_utils.tokenization_esm import EsmTokenizer
+from cms_utils.modeling_esm import EsmForSequenceClassificationMHACustom
+from cms_utils import configuration_esm
+
 
 
 def hash_string(s, algorithm='sha256'):
@@ -20,10 +35,95 @@ def hash_string(s, algorithm='sha256'):
     return hash_object.hexdigest()
 
 
+model_dir = '/scratch/rm54254/BioInfo/phosformer/Phosformer-ST/multitask_MHA_esm2_t30_150M_UR50D_neg_ratio_8+8_shift_30_mask_0.2_2023-03-25_90'
+
+
+'''         PHOSFORMER_ST Helper Functions      '''
+def run_model(peptides, kinases, model, tokenizer, device='cuda', batch_size=150, output_hidden_states=True, output_attentions=True):
+    torch.cuda.empty_cache()
+    
+    model.eval()
+    model = model.to(device)
+    
+    size = len(peptides)
+    breaks = set(np.cumsum([batch_size]*(size//batch_size)+[size%batch_size])-1)
+
+    pairs = []
+    for n, pair in enumerate(zip(peptides, kinases)):
+        sys.stderr.write(f'processing: {1+n}\r')
+        pairs += [pair]
+        if n in breaks:
+            
+            output = dict(zip(('peptide','kinase'),zip(*pairs)))
+            ids = tokenizer(pairs, padding=True, return_tensors='pt')
+            ids = ids.to(device)
+            
+            with torch.no_grad():
+                results, classifier_attn_outputs, classifier_attn_output_weights = model(ids['input_ids'], 
+                                attention_mask=ids['attention_mask'], 
+                                output_hidden_states=output_hidden_states, 
+                                output_attentions=output_attentions)
+                
+                attention_mask = ids['attention_mask'].cpu().type(torch.bool)
+
+                output['probability'] = results['logits'].softmax(1)[:,1].cpu().numpy()
+                
+                if output_hidden_states:
+                    last_embeddings = results['hidden_states'][-1].cpu().numpy()
+                    output['embedding'] = [i[m] for i, m in zip(last_embeddings, attention_mask)]
+                    
+                if output_attentions:
+                    last_attentions = results['attentions'][-1].cpu().numpy()
+                    output['attention'] = [i[:,m,:][:,:,m] for i, m in zip(last_attentions, attention_mask)]
+                
+                classifier_attn_outputs = classifier_attn_outputs.cpu()
+                output['classifier_attn_outputs'] = classifier_attn_outputs
+
+                classifier_attn_output_weights = classifier_attn_output_weights.cpu()
+                output['classifier_attn_output_weights'] = [i[:,m[16:]] for i, m in zip(classifier_attn_output_weights, attention_mask)]
+                
+            keys = output.keys()
+            for data in zip(*(output[k] for k in keys)):
+                yield dict(zip(keys, data))
+            
+            pairs = []
+
+
+# this could be modified to take in a list of substrate and kinase domains
+# just drop the square brackets on the kinaseDomainSeq variable and substrate15mer variable around the job fuction's 1st and 2nd argument
+def phosST(kinaseDomainSeq,substrate15mer, model, tokenizer):
+    job = run_model(
+        substrate15mer,
+        kinaseDomainSeq,
+        model=model, 
+        tokenizer=tokenizer, 
+        device='cuda', 
+        batch_size=10,
+        output_hidden_states=False,
+        output_attentions=False,
+    )
+    
+    #total = dataset.shape[0]
+    results = {
+        'prob' : [],
+    }
+
+    
+    for n, i in enumerate(job):
+        #sys.stderr.write(f'{n+1} / {total}\r')
+        results['prob'   ] += [i['probability']]
+    
+    result = pd.DataFrame(results)
+    #print("The Predictive score is "+str(i['probability']))
+    
+    return result['prob'].to_numpy()    
+
+'''         PHOSFORMER_ST Helper Functions      '''
+
 def init_phosformer():
     # load Phosformer model and tokenizer
-    model = Phosformer.RobertaForSequenceClassification.from_pretrained('waylandy/phosformer')
-    tokenizer = Phosformer.RobertaTokenizer.from_pretrained('waylandy/phosformer')
+    model = EsmForSequenceClassificationMHACustom.from_pretrained(model_dir, num_labels=2)
+    tokenizer = EsmTokenizer.from_pretrained(model_dir)
 
     # disables dropout for deterministic results
     model.eval()
@@ -50,7 +150,7 @@ def get_precomputed_data(kinase, substrate):
         if(seq != kinase_seq):
             raise AssertionError("Not all kinases of a batch are same")
     
-    output_path = 'phosformer_outputs/' + hash_string(kinase_seq)
+    output_path = 'phosformer_st_outputs/' + hash_string(kinase_seq)
     cache_manager.create_if_not_exists(lock, output_path)    
     mapping = cache_manager.read_whole_json(lock, output_path)
 
@@ -65,13 +165,36 @@ def get_precomputed_data(kinase, substrate):
 
 
 def predict_one(kinase, substrate, model, tokenizer):
-    return Phosformer.predict_one(kinase, substrate, model=model, tokenizer=tokenizer)
+    #print(model)
+    return phosST([kinase], [substrate], model=model, tokenizer=tokenizer)
 
 
 '''both kinase and substrate must be a list of strings'''
 def predict_many(kinase, substrate, model, tokenizer, pep_length):
     # Waste of time. Not needed. Feeling lazy to change cache_manager
     lock = multiprocessing.Lock() 
+
+    ''' IMPORTANT NOTICE
+
+        The following two deepcopies are created because:
+        - Phosformer does not work when the middle amino
+          acid is not an S or T. 
+        - But the mutations may change the middle amino
+        - So I initially marked those substrates and passed
+          dummy data to phosformer in their place(all S)
+        - Then when Phosformer returned its predictions, I
+          looped through the marked positions and made those
+          predictions 0 regardless  of what phosformer said
+        - But in the process, I modified the substrates
+        - At the beginning, it was fine because it didn't matter
+        - But later on, when I am making logos, it matters
+        - To make my life easy, I decided to create deepcopies here
+        - A bad engineering choice, but excusable while doing PhD
+        - Thank you for your attention.  
+    '''
+
+    kinase = copy.deepcopy(kinase)
+    substrate = copy.deepcopy(substrate)
 
     # phosformer only works if there is an STY in the middle of a substrate
     # This is a way around to that
@@ -85,7 +208,7 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length):
 
     print("Phosformer: Cache Miss!")
     print("Okay, switching to GPU power")
-    preds = Phosformer.predict_many(kinase, substrate, model=model, tokenizer=tokenizer)
+    preds = phosST(kinase, substrate, model=model, tokenizer=tokenizer)
     print("Okay, I'm back")
 
 
@@ -93,7 +216,7 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length):
         preds[idx] = 0.0
 
     kinase_seq = kinase[0]
-    output_path = 'phosformer_outputs/' + hash_string(kinase_seq)
+    output_path = 'phosformer_st_outputs/' + hash_string(kinase_seq)
     mapping = cache_manager.read_whole_json(lock, output_path)
 
     for index, sub in enumerate(substrate):
@@ -106,4 +229,19 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length):
 
 if __name__ == "__main__":
     model, tokenizer = init_phosformer()
-    print(predict_one("YTNLSYIGEGAYGMVCSAYDNVNKVRVAIKKISPFEHQTYCQRTLREIKILLRFRHENIIGINDIIRAPTIEQMKDVYIVQDLMETDLYKLLKTQHLSNDHICYFLYQILRGLKYIHSANVLHRDLKPSNLLLNTTCDLKICDFGLARVADPDHDHTGFLTEYVATRWYRAPEIMLNSKGYTKSIDIWSVGCILAEMLSNRPIFPGKHYLDQLNHILGILGSPSQEDLNCIINLKARNYLLSLPHKNKVPWNRLFPNADSKALDLLDKMLTFNPHKRIEVEQALAHPYL", "DEKGDSNDDYD", model, tokenizer))
+    #print(predict_one("FERIKTLGTGSFGRVMLVKHKETGNHYAMKILDKQKVVKLKQIEHTLNEKRILQAVNFPFLVKLEFSFKDNSNLYMVMEYVPGGEMFSHLRRIGRFSEPHARFYAAQIVLTFEYLHSLDLIYRDLKPENLLIDQQGYIQVTDFGFAKRVKGRTWTLCGTPEYLAPEIILSKGYNKAVDWWALGVLIYEMAAGYPPFFADQPIQIYEKIVSGKVRFPSHFSSDLKDLLRNLLQVDLTKRFGNLKNGVNDIKNHKWF", "LARKRRNSRDGDPLP", model, tokenizer))
+
+    list_kinDomain = []
+    list_substrate = []
+
+    kinDomain="FERIKTLGTGSFGRVMLVKHKETGNHYAMKILDKQKVVKLKQIEHTLNEKRILQAVNFPFLVKLEFSFKDNSNLYMVMEYVPGGEMFSHLRRIGRFSEPHARFYAAQIVLTFEYLHSLDLIYRDLKPENLLIDQQGYIQVTDFGFAKRVKGRTWTLCGTPEYLAPEIILSKGYNKAVDWWALGVLIYEMAAGYPPFFADQPIQIYEKIVSGKVRFPSHFSSDLKDLLRNLLQVDLTKRFGNLKNGVNDIKNHKWF"
+    substrate="LARKRRNSRDGDPLP"
+    list_kinDomain.append(kinDomain)
+    list_substrate.append(substrate)
+
+    kinDomain="FERIKTLGTGSFGRVMLVKHKETGNHYAMKILDKQKVVKLKQIEHTLNEKRILQAVNFPFLVKLEFSFKDNSNLYMVMEYVPGGEMFSHLRRIGRFSEPHARFYAAQIVLTFEYLHSLDLIYRDLKPENLLIDQQGYIQVTDFGFAKRVKGRTWTLCGTPEYLAPEIILSKGYNKAVDWWALGVLIYEMAAGYPPFFADQPIQIYEKIVSGKVRFPSHFSSDLKDLLRNLLQVDLTKRFGNLKNGVNDIKNHKWF"
+    substrate="PVEIEIETPEQAKTR"
+    list_kinDomain.append(kinDomain)
+    list_substrate.append(substrate)
+
+    print(predict_many(list_kinDomain, list_substrate, model, tokenizer, 15))
