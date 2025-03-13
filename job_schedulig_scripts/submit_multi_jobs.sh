@@ -6,13 +6,13 @@ do
   sbatch <<EOF
 #!/bin/bash
 #SBATCH --partition=gpu_p
-#SBATCH --job-name=phosfo_run_${arg1}
-#SBATCH --gres=gpu:A100:1
+#SBATCH --job-name=multi_phosfo_st_run_${arg1}
+#SBATCH --gres=gpu:A100:4
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=25
-#SBATCH --time=96:00:00
-#SBATCH --mem=10G
-#SBATCH --output=job_output/phosfo_st__run_${arg1}.%j.out
+#SBATCH --time=144:00:00
+#SBATCH --mem=12G
+#SBATCH --output=job_output/multi_phosfo_st_run_${arg1}.%j.out
 #SBATCH --mail-type=END
 #SBATCH --mail-user=rm54254@uga.edu
 

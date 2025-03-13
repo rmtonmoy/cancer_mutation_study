@@ -39,7 +39,7 @@ model_dir = '/scratch/rm54254/BioInfo/phosformer/Phosformer-ST/multitask_MHA_esm
 
 
 '''         PHOSFORMER_ST Helper Functions      '''
-def run_model(peptides, kinases, model, tokenizer, device='cuda', batch_size=150, output_hidden_states=True, output_attentions=True):
+def run_model(peptides, kinases, model, tokenizer, device, batch_size, output_hidden_states=True, output_attentions=True):
     torch.cuda.empty_cache()
     
     model.eval()
@@ -91,14 +91,14 @@ def run_model(peptides, kinases, model, tokenizer, device='cuda', batch_size=150
 
 # this could be modified to take in a list of substrate and kinase domains
 # just drop the square brackets on the kinaseDomainSeq variable and substrate15mer variable around the job fuction's 1st and 2nd argument
-def phosST(kinaseDomainSeq,substrate15mer, model, tokenizer):
+def phosST(kinaseDomainSeq,substrate15mer, model, tokenizer, device_num):
     job = run_model(
         substrate15mer,
         kinaseDomainSeq,
         model=model, 
         tokenizer=tokenizer, 
-        device='cuda', 
-        batch_size=10,
+        device=f"cuda:{device_num}", 
+        batch_size=60,
         output_hidden_states=False,
         output_attentions=False,
     )
@@ -170,7 +170,7 @@ def predict_one(kinase, substrate, model, tokenizer):
 
 
 '''both kinase and substrate must be a list of strings'''
-def predict_many(kinase, substrate, model, tokenizer, pep_length):
+def predict_many(kinase, substrate, model, tokenizer, pep_length, device_num):
     # Waste of time. Not needed. Feeling lazy to change cache_manager
     lock = multiprocessing.Lock() 
 
@@ -208,7 +208,7 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length):
 
     print("Phosformer: Cache Miss!")
     print("Okay, switching to GPU power")
-    preds = phosST(kinase, substrate, model=model, tokenizer=tokenizer)
+    preds = phosST(kinase, substrate, model,tokenizer, device_num)
     print("Okay, I'm back")
 
 

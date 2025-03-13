@@ -70,7 +70,7 @@ def get_interesint_mutations(big_data_path):
     return all_intr_muts
 
 
-def inspect_change_in_substrate_specificity(big_data_path, kin_index):
+def inspect_change_in_substrate_specificity(big_data_path, kin_index, device_num, gpu_count):
     intr_muts = get_interesint_mutations(big_data_path)
     model, tokenizer = phosformer_utils.init_phosformer()
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
@@ -79,6 +79,8 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index):
         # The cluster that I am using
         # let's me submit at most 20 jobs
         if(index % 20 != kin_index):
+            continue
+        if (index // 20) % gpu_count != device_num:
             continue
 
         print(f"Working with kinase: {kinase_id}")
@@ -104,20 +106,34 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index):
                     batch_substrate_old.append(old_pep)                    
                     batch_substrate_new.append(new_pep)
             
-            print(f"Computing predictions for {len(batch_substrate_old)}({len(set(batch_substrate_old))}) substrates")
-            print(f"Computing predictions for {len(batch_substrate_new)}({len(set(batch_substrate_new))}) substrates")
+            #print(f"Computing predictions for {len(batch_substrate_old)}({len(set(batch_substrate_old))}) substrates")
+            #print(f"Computing predictions for {len(batch_substrate_new)}({len(set(batch_substrate_new))}) substrates")
             
             # Following optimization should be removed before further processing
             substrates = list(set(batch_substrate_old) | set(batch_substrate_new))
             print(f"Nevermind. Computing predictions for {len(substrates)} substrates")
             
-            predictions = phosformer_utils.predict_many([batch_kinase[0] for _ in range(len(substrates))], substrates, model, tokenizer, k_value)
+            predictions = phosformer_utils.predict_many([batch_kinase[0] for _ in range(len(substrates))], substrates, model, tokenizer, k_value, device_num)
+    
+    return True
 
-        
+
+def multi_inspect_change_in_substrate_specificity(big_data_path, kin_index, gpu_count):
+
+    with ProcessPoolExecutor(max_workers=4) as executor:
+        futures_to_subinfo = [executor.submit(inspect_change_in_substrate_specificity, big_data_path, kin_index, device_num, gpu_count) for device_num in range(0, gpu_count)]        
+        completed = 0
+        for future in tqdm(as_completed(futures_to_subinfo), total=len(futures_to_subinfo)):
+            try:
+                print(f"Status of execution: {future.result()}")            
+            except Exception as exc:
+                print("EXCEPTION:" + (exc))
+    
+    print("Done!")                
 
 if __name__ == "__main__":
         
     # To - do : Add filtering
-    inspect_change_in_substrate_specificity(data_path, int(sys.argv[1]))
+    multi_inspect_change_in_substrate_specificity(data_path, int(sys.argv[1]), 4)
 
     
