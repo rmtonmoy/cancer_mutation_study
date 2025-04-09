@@ -14,9 +14,10 @@ import os
 from cms_utils import uniprot_utils         #importing the code?
 from cms_utils.mutation import mutation     #Importing the class
 from cms_utils.llm_assistant import chat_with_model
-from cms_utils import phosformer_utils
-from cms_utils import well_studied_kinase_utils
+#from cms_utils import phosformer_utils
+#from cms_utils import well_studied_kinase_utils
 from cms_utils import convex_hull_utils
+from cms_utils import kl_utils
 
 #data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
 #data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
@@ -27,7 +28,7 @@ convex_hull_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/re
 
 
 
-k_value = 11
+k_value = 15
 STANDARD_AMINO_ACIDS = set("ACDEFGHIKLMNPQRSTVWY-")
 
 
@@ -126,56 +127,43 @@ def get_interesint_mutations(big_data_path, criteria):
     return all_intr_muts
 
 
-def inspect_change_in_substrate_specificity(kin_id, dom_num, big_data_path, criteria):
+def inspect_change_in_substrate_specificity(kin_name, big_data_path, criteria):
     print(big_data_path)
     intr_muts = get_interesint_mutations(big_data_path, criteria)
-    model, tokenizer = phosformer_utils.init_phosformer()
-    api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
+    batch_kinase = []
+    batch_substrate_old = []
+    batch_substrate_new = []
 
-    for index, kinase_id in enumerate(well_studied_kinase_utils.get_well_studied_human_kinase_ids()):        
+    for entry in intr_muts:
+        mut, start_poses = entry
 
-        if kinase_id != kin_id:
-            continue
-        print(f"Working with kinase: {kinase_id}")
+        for start_pos in start_poses:                    
+            old_pep = mut.get_old_peptide(start_pos, k_value, api)
+            new_pep = mut.get_new_peptide(start_pos, k_value, api)
 
-        for seq_no, kinase_seq in enumerate(well_studied_kinase_utils.get_domain_seq_from_id(kinase_id)):
-            print(f"Working with domain seq: {kinase_seq}")
-            if seq_no != dom_num:
-                break
+            if not is_valid_peptide(old_pep) or not is_valid_peptide(new_pep):
+                continue
 
-            batch_kinase = []
-            batch_substrate_old = []
-            batch_substrate_new = []
-            for entry in intr_muts:
-                mut, start_poses = entry
+            batch_kinase.append(kinase_seq)
 
-                for start_pos in start_poses:                    
-                    old_pep = mut.get_old_peptide(start_pos, k_value, api)
-                    new_pep = mut.get_new_peptide(start_pos, k_value, api)
+            batch_substrate_old.append(old_pep)                    
+            batch_substrate_new.append(new_pep)
+    
+    prediction_old = kl_utils.predict_many(batch_kinase, batch_substrate_old)
+    prediction_new = kl_utils.predict_many(batch_kinase, batch_substrate_new)
+    
+    # The following block saves a convex hull from the data
+    pnts = []
+    if(len(prediction_old) != len(prediction_new)):
+        raise AssertionError("# of predictions not same for old and new peptides")
 
-                    if not is_valid_peptide(old_pep) or not is_valid_peptide(new_pep):
-                        continue
+    for i in range(0, len(prediction_old)):
+        pnts.append([prediction_old[i], prediction_new[i]])
 
-                    batch_kinase.append(kinase_seq)
-
-                    batch_substrate_old.append(old_pep)                    
-                    batch_substrate_new.append(new_pep)
-            
-            prediction_old = phosformer_utils.predict_many(batch_kinase, batch_substrate_old, model, tokenizer, k_value)
-            prediction_new = phosformer_utils.predict_many(batch_kinase, batch_substrate_new, model, tokenizer, k_value)
-            
-            # The following block saves a convex hull from the data
-            pnts = []
-            if(len(prediction_old) != len(prediction_new)):
-                raise AssertionError("# of predictions not same for old and new peptides")
-
-            for i in range(0, len(prediction_old)):
-                pnts.append([prediction_old[i], prediction_new[i]])
-
-            png_path = f"{convex_hull_path}/{criteria}/{kinase_id}|{seq_no}.png"
-            plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
-            
-            return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new
+    png_path = f"{convex_hull_path}/{criteria}/{kinase_id}|{seq_no}.png"
+    plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
+    
+    return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new
             
         
 available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent"]
