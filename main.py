@@ -130,6 +130,8 @@ def get_interesint_mutations(big_data_path, criteria):
 def inspect_change_in_substrate_specificity(kin_name, big_data_path, criteria):
     print(big_data_path)
     intr_muts = get_interesint_mutations(big_data_path, criteria)
+    api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
+
     batch_kinase = []
     batch_substrate_old = []
     batch_substrate_new = []
@@ -144,13 +146,13 @@ def inspect_change_in_substrate_specificity(kin_name, big_data_path, criteria):
             if not is_valid_peptide(old_pep) or not is_valid_peptide(new_pep):
                 continue
 
-            batch_kinase.append(kinase_seq)
+            batch_kinase.append(kin_name)
 
             batch_substrate_old.append(old_pep)                    
             batch_substrate_new.append(new_pep)
     
-    prediction_old = kl_utils.predict_many(batch_kinase, batch_substrate_old)
-    prediction_new = kl_utils.predict_many(batch_kinase, batch_substrate_new)
+    prediction_old = kl_utils.predict_many_quicker(batch_kinase, batch_substrate_old)
+    prediction_new = kl_utils.predict_many_quicker(batch_kinase, batch_substrate_new)
     
     # The following block saves a convex hull from the data
     pnts = []
@@ -160,7 +162,7 @@ def inspect_change_in_substrate_specificity(kin_name, big_data_path, criteria):
     for i in range(0, len(prediction_old)):
         pnts.append([prediction_old[i], prediction_new[i]])
 
-    png_path = f"{convex_hull_path}/{criteria}/{kinase_id}|{seq_no}.png"
+    png_path = f"{convex_hull_path}/{criteria}/{kin_name}.png"
     plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
     
     return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new
