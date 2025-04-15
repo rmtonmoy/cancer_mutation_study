@@ -53,7 +53,7 @@ def get_interesint_mutations(big_data_path):
     all_intr_muts = []
     total = 0
 
-    with ProcessPoolExecutor(max_workers=20) as executor:
+    with ProcessPoolExecutor(max_workers=3) as executor:
         futures_to_subinfo = [executor.submit(process_mutation_data, smol_data) for smol_data in chunk_iter]
         
         completed = 0
@@ -75,7 +75,7 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index, device_num
     model, tokenizer = phosformer_utils.init_phosformer()
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
 
-    for index, kinase_id in enumerate(well_studied_kinase_utils.get_well_studied_human_kinase_ids()):
+    for index, kinase_id in enumerate(reversed(well_studied_kinase_utils.get_well_studied_human_kinase_ids())):
         # The cluster that I am using
         # let's me submit at most 20 jobs
         if(index % 20 != kin_index):

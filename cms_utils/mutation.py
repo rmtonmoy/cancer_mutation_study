@@ -89,8 +89,17 @@ class mutation:
         
         # This can be negative
         # This accounts for the peptides that needs padding
-        leftMost_pos = pos - peptide_length + 1 # 1-based indexing       
-        
+        # Also, the 11 in the next call should be explained
+        # I am trying to compare phosformer_st with phosformer
+        # phosformer works with 11 mers but phosformer_st needs 15
+        # So while getting the peptide, I cut a part of length 15
+        # but only counted the mutations interesting if phosformer
+        # also considered that interesting. 
+        # Hence hardcoded 11 instaed of peptide_length
+        # If you look at the other calls when I got the peptide,
+        # you will see that I used 15
+        leftMost_pos = pos - 11 + 1 # 1-based indexing
+
         for L in range(leftMost_pos, pos + 1):
             #R = L + peptide_length - 1
             #old_seq = seq[L : R + 1]

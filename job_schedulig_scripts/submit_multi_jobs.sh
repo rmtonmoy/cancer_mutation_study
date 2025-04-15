@@ -1,18 +1,18 @@
 #!/bin/bash
 
-for arg1 in {0..19}
+for arg1 in {0..17}
 do
   # Submit the job with the argument $arg1
   sbatch <<EOF
 #!/bin/bash
 #SBATCH --partition=gpu_p
-#SBATCH --job-name=multi_phosfo_st_run_${arg1}
+#SBATCH --job-name=mpst_smart_${arg1}
 #SBATCH --gres=gpu:A100:4
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=25
-#SBATCH --time=144:00:00
+#SBATCH --cpus-per-task=5
+#SBATCH --time=168:00:00
 #SBATCH --mem=12G
-#SBATCH --output=job_output/multi_phosfo_st_run_${arg1}.%j.out
+#SBATCH --output=job_output/mpst_smart_${arg1}.%j.out
 #SBATCH --mail-type=END
 #SBATCH --mail-user=rm54254@uga.edu
 
