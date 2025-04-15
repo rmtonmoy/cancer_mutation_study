@@ -121,6 +121,118 @@ class UniProtAPI:
 
 
     """Orchestrate the job posting and polling to retrieve the mapping."""
+    def get_mapping(self, uni_id):
+
+        """Post the mapping job and return the job ID."""
+        def post_mapping_job(self, uni_id):
+            url = f"{self.base_url}/idmapping/run"
+            data = {
+                'from': 'UniProtKB_AC-ID',
+                'to': 'Gene_Name',
+                'ids': uni_id,
+                'size' : 1000
+            }            
+            response = requests.post(url, data=data)
+            
+            if response.status_code == 200:
+                result = response.json()
+                job_id = result.get("jobId")
+                if job_id:
+                    return job_id
+                else:
+                    return None
+            else:
+                print(f"Failed to start job: {response.status_code}")
+                raise AssertionError(response.text)
+                return None
+        
+        """Poll the results and return the output once the job is finished."""
+        def poll_results(self, job_id):
+            status_url = f"{self.base_url}/idmapping/details/{job_id}"
+            #print(status_url)
+            while True:
+                response = requests.get(status_url)
+                
+                if response.status_code == 200:
+                    status_result = response.json()
+                    redirect_url = status_result.get('redirectURL')
+                    
+                    if redirect_url:
+                        result_response = requests.get(redirect_url)
+                        
+                        if result_response.status_code == 200:
+                            final_results = result_response.json()
+                            return final_results  # Return the mapping results
+                        else:
+                            print(f"Failed to fetch final results from redirect URL: {result_response.status_code}")
+                            raise AssertionError(result_response.text)
+                            break
+                    else:
+                        print("Mapping still in progress...")
+                        time.sleep(30)  # Wait before polling again
+                else:
+                    print(f"Failed to get job status: {response.status_code}")
+                    raise AssertionError(response.text)  # Print any error message
+                    break
+        
+            return None
+
+        job_id = post_mapping_job(self, uni_id)        
+        if job_id:
+            time.sleep(15)
+            return poll_results(self, job_id)
+        else:
+            raise AssertionError("Mapping from Uniprot_id to Gene_Name not found")
+
+    """Fetch the Gene_name from Uniprot ID"""
+    def get_gene_names_from_uniprot_id(self, uni_id):        
+        # id_mapping has a result limit of 25. Need to chunk it
+        batched_uni_ids = [uni_id[i:i + 25] for i in range(0, len(uni_id), 25)]
+        gene_names = dict()
+
+        for batch in batched_uni_ids:
+            mapping_results = self.get_mapping(batch)    
+
+            if "failedIds" in mapping_results:
+                for entry in mapping_results["failedIds"]:
+                    gene_names[entry] = "Invalid"
+
+            if "results" in mapping_results:
+                for entry in mapping_results["results"]:
+                    gene_names[entry["from"]] = entry["to"]           
+                    
+        return gene_names
+
+    """Fetch and return the domain sequence for the given UniProt accession number."""
+    def get_seq_from_uniprot_id(self, uniprot_id):
+        if uniprot_id in self.dicts['uniprot_to_seq'].keys():
+            return self.dicts['uniprot_to_seq'][uniprot_id]
+        
+        seq = cache_manager.read_json(self.lock, 'uniprot_to_seq', uniprot_id)
+        if seq != None:
+            #print("CACHE HIT!")
+            return seq
+
+        print("CASHE MISS!")
+        url = f"{self.base_url}/uniprotkb/{uniprot_id}"
+        params = {"fields": ["sequence"]}
+
+
+        try:
+            response = requests.get(url, headers=self.headers, params=params)
+            if not response.ok:
+                response.raise_for_status()
+            data = response.json()
+        except Exception as e:
+            return f"Error retrieving data: {e}"
+            
+        seq = data.get('sequence', {}).get('value', '')
+        cache_manager.write_json(self.lock, 'uniprot_to_seq', uniprot_id, seq)
+    
+        return seq
+
+
+    """Orchestrate the job posting and polling to retrieve the mapping."""
     def get_uniprot_mapping(self, enst_id):
 
         """Post the mapping job and return the job ID."""
@@ -229,23 +341,26 @@ class UniProtAPI:
                     cache_manager.write_json(self.lock, 'estn_to_uniprot', entry["from"], uniprot_id)                
         return uniprot_ids
 
-
 # Example usage
 if __name__ == "__main__":
+    
     api = UniProtAPI(multiprocessing.Lock())
+    print(api.get_gene_names_from_uniprot_id(["A0A2I3JL00"])["A0A2I3JL00"])
+
+    #sys.exit(0)
 
     #Q8IXL6
     #print(api.get_domain_seq("Q13627"))
     #print(api.get_domain_seq("Q13627"))
     #sys.exit(0)
 
-    for entry in get_well_studied_human_kinase_ids():
-        print(api.get_domain_seq(entry))
-    sys.exit(0)
+    #for entry in get_well_studied_human_kinase_ids():
+    #    print(api.get_domain_seq(entry))
+    #sys.exit(0)
 
 
-    for entity in entities:
-        print(f"Length of {entity} dictionary = {len(api.dicts[entity])}")
+    #for entity in entities:
+    #    print(f"Length of {entity} dictionary = {len(api.dicts[entity])}")
     #sys.exit(0)
 
     uniprot_id = "Q9Y261"
