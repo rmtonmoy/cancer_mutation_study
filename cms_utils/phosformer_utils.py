@@ -50,8 +50,7 @@ def run_model(peptides, kinases, model, tokenizer, device, batch_size, output_hi
 
     pairs = []
     for n, pair in enumerate(zip(peptides, kinases)):
-        if (n+1) % 10000 == 0:
-            sys.stderr.write(f'processing: {1+n}\r')
+        sys.stderr.write(f'processing: {1+n}\r')
         pairs += [pair]
         if n in breaks:
             
@@ -99,7 +98,7 @@ def phosST(kinaseDomainSeq,substrate15mer, model, tokenizer, device_num):
         model=model, 
         tokenizer=tokenizer, 
         device=f"cuda:{device_num}", 
-        batch_size=30,
+        batch_size=60,
         output_hidden_states=False,
         output_attentions=False,
     )

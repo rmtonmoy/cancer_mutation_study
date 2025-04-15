@@ -70,9 +70,7 @@ def get_interesint_mutations(big_data_path):
     return all_intr_muts
 
 
-def inspect_change_in_substrate_specificity(big_data_path, kin_index, gpu_num, logical_gpu_count):
-    physical_gpu_count = 4
-
+def inspect_change_in_substrate_specificity(big_data_path, kin_index, device_num, gpu_count):
     intr_muts = get_interesint_mutations(big_data_path)
     model, tokenizer = phosformer_utils.init_phosformer()
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
@@ -82,7 +80,7 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index, gpu_num, l
         # let's me submit at most 20 jobs
         if(index % 20 != kin_index):
             continue
-        if (index // 20) % logical_gpu_count != gpu_num:
+        if (index // 20) % gpu_count != device_num:
             continue
 
         print(f"Working with kinase: {kinase_id}")
@@ -115,15 +113,15 @@ def inspect_change_in_substrate_specificity(big_data_path, kin_index, gpu_num, l
             substrates = list(set(batch_substrate_old) | set(batch_substrate_new))
             print(f"Nevermind. Computing predictions for {len(substrates)} substrates")
             
-            predictions = phosformer_utils.predict_many([batch_kinase[0] for _ in range(len(substrates))], substrates, model, tokenizer, k_value, gpu_num % physical_gpu_count)
+            predictions = phosformer_utils.predict_many([batch_kinase[0] for _ in range(len(substrates))], substrates, model, tokenizer, k_value, device_num)
     
     return True
 
 
-def multi_inspect_change_in_substrate_specificity(big_data_path, kin_index, logical_gpu_count):
+def multi_inspect_change_in_substrate_specificity(big_data_path, kin_index, gpu_count):
 
-    with ProcessPoolExecutor(max_workers=logical_gpu_count) as executor:
-        futures_to_subinfo = [executor.submit(inspect_change_in_substrate_specificity, big_data_path, kin_index, gpu_num, logical_gpu_count) for gpu_num in range(0, logical_gpu_count)]        
+    with ProcessPoolExecutor(max_workers=4) as executor:
+        futures_to_subinfo = [executor.submit(inspect_change_in_substrate_specificity, big_data_path, kin_index, device_num, gpu_count) for device_num in range(0, gpu_count)]        
         completed = 0
         for future in tqdm(as_completed(futures_to_subinfo), total=len(futures_to_subinfo)):
             try:
@@ -131,7 +129,7 @@ def multi_inspect_change_in_substrate_specificity(big_data_path, kin_index, logi
             except Exception as exc:
                 print("EXCEPTION:" + (exc))
     
-    print("Done!")                 
+    print("Done!")                
 
 if __name__ == "__main__":
         
