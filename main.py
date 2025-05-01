@@ -85,12 +85,35 @@ def process_mutation_data(mutation_data, criteria):
     # Otherwise, they don't really need a lock
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
     
+    def is_lung_cancer(row):
+        if pd.isna(row['DISEASE']):
+            return False
+        value = row['DISEASE']
+        entries = value.strip().split(';')
+
+        for entry in entries:
+            path_str, counts, _ = entry.split('=')
+            path = path_str.split('/')
+            if path[0] == 'lung':
+                return True
+        return False  
+
+    def is_egfr_gene(row):
+        if pd.isna(row['GENE_NAME']):
+            return False
+        value = row['GENE_NAME']
+        return value == "EGFR"   
+    
     if criteria == "GERP_BIGGER_THAN_4":
         mutation_data = mutation_data[mutation_data['GERP++_RS'] > 4]
     elif criteria == "MIN_SIFT_SCORE_less_than_5_percent":
         mutation_data = mutation_data[mutation_data['MIN_SIFT_SCORE'] < 0.05]
     elif criteria == "Pathogenic":
         mutation_data = mutation_data[mutation_data['CLINVAR_CLNSIG'] == "Pathogenic"]
+    elif criteria == "Lung_Cancer":
+        mutation_data = mutation_data[mutation_data.apply(is_lung_cancer, axis=1)]
+    elif criteria == "EGFR_GENE":
+        mutation_data = mutation_data[mutation_data.apply(is_egfr_gene, axis=1)]
     elif criteria != "NO_CRITERIA":
         raise AssertionError("Need to fix the criteria term")
 
@@ -172,7 +195,7 @@ def inspect_change_in_substrate_specificity(kin_name, big_data_path, criteria):
     return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new, batch_subs_uniprot
             
         
-available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent", "Pathogenic"]
+available_criterias = ["NO_CRITERIA", "GERP_BIGGER_THAN_4", "MIN_SIFT_SCORE_less_than_5_percent", "Pathogenic", "Lung_Cancer", "EGFR_GENE"]
 
 def create_folder_for_criterias():
     for criteria in available_criterias:
