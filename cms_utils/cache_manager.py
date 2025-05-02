@@ -15,7 +15,7 @@ def create_if_not_exists(lock, entity):
                 json.dump({}, f)
 
 def write_whole_json(lock, entity, upd_data):
-    #raise AssertionError("Tried to write!")
+    raise AssertionError("Tried to write!")
 
     with lock:
         with open(f'{cache_path}/{entity}.json', 'w') as f:
@@ -23,7 +23,7 @@ def write_whole_json(lock, entity, upd_data):
 
 
 def write_json(lock, entity, key, value):
-    #raise AssertionError("Tried to write!")
+    raise AssertionError("Tried to write!")
 
     with lock:
         if key == None or value == None:

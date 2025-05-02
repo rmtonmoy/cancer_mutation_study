@@ -28,6 +28,9 @@ from cms_utils.modeling_esm import EsmForSequenceClassificationMHACustom
 from cms_utils import configuration_esm
 
 
+import cache_manager
+#from cms_utils import cache_manager
+import copy
 
 def hash_string(s, algorithm='sha256'):
     hash_object = hashlib.new(algorithm)
@@ -132,11 +135,20 @@ def init_phosformer():
 
 def get_verdict(confidence):
     if confidence > 0.95:
-        return "yes"
-    elif confidence < 0.05:
-        return "no"
+        return "Positive"
+    elif confidence < 0.50:
+        return "Negative"
     else:
-        return "idk"
+        return "Uncertain"
+
+def get_stat_dict():
+    ret = dict()
+
+    labels = ["Uncertain", "Positive", "Negative"]
+    for x in labels:
+        for y in labels:
+            ret[(x,y)] = 0
+    return ret
 
 def get_precomputed_data(kinase, substrate):
     # Waste of time. Not needed. Feeling lazy to change cache_manager
@@ -154,12 +166,12 @@ def get_precomputed_data(kinase, substrate):
     cache_manager.create_if_not_exists(lock, output_path)    
     mapping = cache_manager.read_whole_json(lock, output_path)
 
-    ret = np.array([])
+    ret = []
     for q in substrate:
         if(q not in mapping.keys()):
             return False, None
         else:
-            ret = np.append(ret, mapping[q])
+            ret.append(mapping[q])
     
     return True, ret
 
@@ -228,6 +240,9 @@ def predict_many(kinase, substrate, model, tokenizer, pep_length, device_num):
 
 
 if __name__ == "__main__":
+    #print(hash_string("VTVDEVLAEGGFAIVFLVRTSNGMKCALKRMFVNNEHDLQVCKREIQIMRDLSGHKNIVGYIDSSINNVSSGDVWEVLILMDFCRGGQVVNLMNQRLQTGFTENEVLQIFCDTCEAVARLHQCKTPIIHRDLKVENILLHDRGHYVLCDFGSATNKFQNPQTEGVNAVEDEIKKYTTLSYRAPEMVNLYSGKIITTKADIWALGCLLYKLCYFTLPFGESQVAICDGNFTIPDNSRYSQDMHCLIRYMLEPDPDKRPDIYQVSYFSFK"))
+    #sys.exit(0)
+
     model, tokenizer = init_phosformer()
     #print(predict_one("FERIKTLGTGSFGRVMLVKHKETGNHYAMKILDKQKVVKLKQIEHTLNEKRILQAVNFPFLVKLEFSFKDNSNLYMVMEYVPGGEMFSHLRRIGRFSEPHARFYAAQIVLTFEYLHSLDLIYRDLKPENLLIDQQGYIQVTDFGFAKRVKGRTWTLCGTPEYLAPEIILSKGYNKAVDWWALGVLIYEMAAGYPPFFADQPIQIYEKIVSGKVRFPSHFSSDLKDLLRNLLQVDLTKRFGNLKNGVNDIKNHKWF", "LARKRRNSRDGDPLP", model, tokenizer))
 

@@ -9,12 +9,12 @@ cantley_kinase_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study
 
 curated_dom_seq_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/pkfold_hs_curated.fa'
 
-def get_well_studied_kinase_ids():
+def get_well_studied_st_kinase_ids():
     data = pd.read_excel(cantley_kinase_path, sheet_name = 1, engine='openpyxl')
     return data['Uniprot id'].to_list()
 
-def get_well_studied_human_kinase_ids():
-    ids = get_well_studied_kinase_ids()
+def get_well_studied_human_st_kinase_ids():
+    ids = get_well_studied_st_kinase_ids()
     cancelled = ["O14874", "Q15118", "Q16654", "Q3UTQ8", "E0W1I1", "Q63285"]
     return [id for id in ids if id not in cancelled]
     
@@ -33,7 +33,13 @@ def get_domain_seq_from_id(uniprot_id, fasta_file = curated_dom_seq_path):
 
     return domain_seqs
 
+def get_formal_name(uniprot_id, fasta_file = curated_dom_seq_path):
+    for record in SeqIO.parse(fasta_file, "fasta"):
+        if record.id == uniprot_id or record.id == f"{uniprot_id}|1" or record.id == f"{uniprot_id}|2":  
+            parts = record.description.split()
+            return parts[1]
+
 
 if __name__ == "__main__":
-    print(len(get_well_studied_human_kinase_ids()))
-    print(get_domain_seq_from_id("Q9P2K8"))
+    #print((get_well_studied_human_st_kinase_ids()))
+    print(get_formal_name("Q2M2I8"))

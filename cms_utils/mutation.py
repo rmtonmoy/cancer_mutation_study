@@ -106,7 +106,7 @@ class mutation:
             #upd_idx = pos - L
             #new_seq = old_seq[0:upd_idx-1] + mttd + old_seq[upd_idx: len(old_seq)]
             mid_pos = L + int(peptide_length/2) - 1
-            if(mid_pos <  0 or mid_pos >= len(seq) or seq[mid_pos] not in ["S", "T"]):
+            if(mid_pos <  0 or mid_pos >= len(seq) or seq[mid_pos] not in ["S", "T", "Y"]):
                 continue
             
             peptide_info.append(L)
