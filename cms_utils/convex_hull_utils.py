@@ -5,6 +5,7 @@ import matplotlib.colors as mcolors
 
 
 plt.rcParams['lines.markersize'] = 1  # Change to your preferred default size
+plt.rcParams['font.family'] = 'DejaVu Sans'
 
 
 def save_convex_hull(hull, pnts, path):

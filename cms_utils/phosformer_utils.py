@@ -26,10 +26,6 @@ from cms_utils import cache_manager
 from cms_utils.tokenization_esm import EsmTokenizer
 from cms_utils.modeling_esm import EsmForSequenceClassificationMHACustom
 from cms_utils import configuration_esm
-
-
-import cache_manager
-#from cms_utils import cache_manager
 import copy
 
 def hash_string(s, algorithm='sha256'):
@@ -182,7 +178,7 @@ def predict_one(kinase, substrate, model, tokenizer):
 
 
 '''both kinase and substrate must be a list of strings'''
-def predict_many(kinase, substrate, model, tokenizer, pep_length, device_num):
+def predict_many(kinase, substrate, model, tokenizer, pep_length, device_num = 0):
     # Waste of time. Not needed. Feeling lazy to change cache_manager
     lock = multiprocessing.Lock() 
 

@@ -4,8 +4,10 @@ sys.path.append('/scratch/rm54254/BioInfo/kinase-library/src')
 import kinase_library as kl
 from tqdm import tqdm
 #import phosformer_utils
-#from cms_utils import phosformer_utils
-import well_studied_kinase_utils
+from cms_utils import phosformer_utils
+
+#import well_studied_kinase_utils
+from cms_utils import well_studied_kinase_utils
 
 
 def is_tyrosine_kinsase(uniprot_id):
@@ -32,9 +34,9 @@ def get_kin_name_from_kl_lib(uniprot_id):
         
     return name[0]
 
-def predict_phosformer(uniprot_ids, substrates, domain_number):    
-    dom_seq = [well_studied_kinase_utils.get_domain_seq_from_id(uniprot_ids[0])[domain_number]] * len(uniprod_ids)
-    return phosformer_utils.predict_many(dom_seq, substrates)
+def predict_phosformer(uniprot_ids, substrates, model, tokenizer, k_value, domain_number = 1):    
+    dom_seq = [well_studied_kinase_utils.get_domain_seq_from_id(uniprot_ids[0])[domain_number - 1]] * len(uniprot_ids)
+    return phosformer_utils.predict_many(dom_seq, substrates, model, tokenizer, k_value)
     
 def predict_kin_lib(kin_names, substrates):
     if(len(list(set(kin_names))) != 1):

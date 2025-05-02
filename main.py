@@ -14,14 +14,16 @@ import os
 from cms_utils import uniprot_utils         #importing the code?
 from cms_utils.mutation import mutation     #Importing the class
 from cms_utils.llm_assistant import chat_with_model
-#from cms_utils import phosformer_utils
-#from cms_utils import well_studied_kinase_utils
+from cms_utils import phosformer_utils
 from cms_utils import convex_hull_utils
 from cms_utils import kl_utils
 from cms_utils import well_studied_kinase_utils
+import matplotlib.pyplot as mtplt
+mtplt.rcParams['font.family'] = 'DejaVu Sans'
 
-#data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
-data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
+
+data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/cmc_export.tsv'
+#data_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/sample.tsv'
 
 schema_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/README_CancerMutationCensus_AllData_v101_GRCh37.txt'
 json_result_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/results/grouped_by_filters/jsons'
@@ -35,43 +37,6 @@ STANDARD_AMINO_ACIDS = set("ACDEFGHIKLMNPQRSTVWY-")
 
 
 
-'''-------------------HELPER FUNCTIONS-------------------'''
-''' A helper function to better present the result'''
-def make_matrix(stats):
-    ret = list(stats.values())
-    mat = [ret[i:i+3] for i in range(0, len(ret), 3)]
-    return mat
-
-def update_json(path, key, value):
-    data = dict()
-
-    try:
-        with open(path, "r") as f:
-            data = json.load(f)
-            data[key] = value
-    except Exception:
-        print("File needs to be created")
-        data = dict()
-        data[key] = value
-
-    ids = list(data.keys())    
-    # Doing slow bubble sort to push the worst results at the end
-    for index in range(0, len(ids)):
-        for pos in range(0, len(ids) - 1):
-            mat_pos = data[ids[pos]]
-            mat_pos_next = data[ids[pos+1]]
-            weight_pos = max(mat_pos[1][2], mat_pos[2][1]) + mat_pos[1][1]
-            weight_pos_next = max(mat_pos_next[1][2], mat_pos_next[2][1]) + mat_pos_next[1][1]
-
-            if(weight_pos_next > weight_pos):
-                ids[pos], ids[pos+1] = ids[pos+1], ids[pos]
-
-    sorted_id = ids
-    sorted_data = {id: data[id] for id in sorted_id}
-    with open(path, "w") as f:
-        json.dump(sorted_data, f)
-
-'''-------------------HELPER FUNCTIONS-------------------'''
 
 def is_valid_old_peptide(allowd_mid_char, peptide):
     if peptide[len(peptide)//2] not in allowd_mid_char:
@@ -164,6 +129,7 @@ def get_interesint_mutations(big_data_path, criteria):
 
 def inspect_change_in_substrate_specificity_ser_thr(uniprot_id, big_data_path, criteria, domain_number = 1):
     intr_muts = get_interesint_mutations(big_data_path, criteria)
+    model, tokenizer = phosformer_utils.init_phosformer()
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
 
     batch_kinase = []
@@ -187,8 +153,8 @@ def inspect_change_in_substrate_specificity_ser_thr(uniprot_id, big_data_path, c
             batch_substrate_new.append(new_pep)
 
 
-    prediction_old = kl_utils.predict_phosformer(batch_kinase, batch_substrate_old)
-    prediction_new = kl_utils.predict_phosformer(batch_kinase, batch_substrate_new)    
+    prediction_old = kl_utils.predict_phosformer(batch_kinase, batch_substrate_old, model, tokenizer, k_value, domain_number )
+    prediction_new = kl_utils.predict_phosformer(batch_kinase, batch_substrate_new, model, tokenizer, k_value, domain_number)    
     
     # The following block saves a convex hull from the data
     pnts = []
@@ -196,7 +162,7 @@ def inspect_change_in_substrate_specificity_ser_thr(uniprot_id, big_data_path, c
         pnts.append([prediction_old[i], prediction_new[i]])
 
     kin_name = well_studied_kinase_utils.get_formal_name(uniprot_id)
-    png_path = f"{convex_hull_path}/{criteria}/{kin_name}/{domain_number}.png"
+    png_path = f"{convex_hull_path}/{criteria}/{kin_name}|{domain_number}.png"
     plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
     
     return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new, batch_subs_uniprot
@@ -233,7 +199,7 @@ def inspect_change_in_substrate_specificity_tyrosine(kin_name, big_data_path, cr
     pnts = []
     for i in range(0, len(prediction_old)):
         pnts.append([prediction_old[i], prediction_new[i]])
-    png_path = f"{convex_hull_path}/{criteria}/{kin_name}/{domain_number}.png"
+    png_path = f"{convex_hull_path}/{criteria}/{kin_name}.png"
     plt = convex_hull_utils.save_convex_hull_from_points(pnts, png_path)
     
     return plt, batch_substrate_old, prediction_old, batch_substrate_new, prediction_new, batch_subs_uniprot    
@@ -249,4 +215,8 @@ def create_folder_for_criterias():
 
     
 if __name__ == "__main__":
-    inspect_change_in_substrate_specificity_tyrosine('EGFR', data_path, "NO_CRITERIA")
+    #create_folder_for_criterias()
+    #inspect_change_in_substrate_specificity_tyrosine('EGFR', data_path, "NO_CRITERIA")
+    uniprot_id = well_studied_kinase_utils.get_well_studied_human_st_kinase_ids()[0]
+    inspect_change_in_substrate_specificity_ser_thr(uniprot_id, data_path, "NO_CRITERIA")
+    print(uniprot_id)
