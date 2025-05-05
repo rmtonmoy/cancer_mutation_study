@@ -3,6 +3,9 @@
 import pandas as pd
 from Bio import SeqIO
 import random
+import sys
+sys.path.append('/scratch/rm54254/BioInfo/kinase-library/src')
+import kinase_library as kl
 
 
 cantley_kinase_path = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/41586_2022_5575_MOESM3_ESM.xlsx'
@@ -18,7 +21,8 @@ def get_well_studied_human_st_kinase_ids():
     cancelled = ["O14874", "Q15118", "Q16654", "Q3UTQ8", "E0W1I1", "Q63285"]
     return [id for id in ids if id not in cancelled]
     
-
+def get_well_studies_tyrosine_kinases_names():
+    return kl.get_kinase_list('tyrosine')
 
 def get_domain_seq_from_id(uniprot_id, fasta_file = curated_dom_seq_path):
     

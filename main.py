@@ -59,7 +59,8 @@ def process_mutation_data(mutation_data, criteria):
     #api = uniprot_utils.UniProtAPI(lock)    
     # Otherwise, they don't really need a lock
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())
-    
+    lung_cancer_ex_genes = 
+
     def is_lung_cancer(row):
         if pd.isna(row['DISEASE']):
             return False
