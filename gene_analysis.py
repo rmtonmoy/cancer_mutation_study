@@ -66,10 +66,10 @@ def inside(point, polygon):
 if __name__ == "__main__":
     plt.rcParams['font.family'] = 'DejaVu Sans'
     api = uniprot_utils.UniProtAPI(multiprocessing.Lock())    
-
+    criteria = "Ovarian_Cancer"
     for kin_name in tqdm(well_studied_kinase_utils.get_well_studies_tyrosine_kinases_names()):
         
-        graph, substrate_old, prediction_old, substrate_new, prediction_new , uniprot_ids = inspect_change_in_substrate_specificity_tyrosine(kin_name, data_path, "EGFR_GENE")
+        graph, substrate_old, prediction_old, substrate_new, prediction_new , uniprot_ids = inspect_change_in_substrate_specificity_tyrosine(kin_name, data_path, criteria)
         g_change = cyto_graph()
 
 
@@ -107,7 +107,7 @@ if __name__ == "__main__":
                     hit = hit + 1
         
         print(f"Found {hit} relations")
-        g_change.save_to_csv(f"{kin_gene_pair_output_path}/EGFR_Gene/{kin_name}_nw.csv")
+        g_change.save_to_csv(f"{kin_gene_pair_output_path}/{criteria}/{kin_name}_nw.csv")
 
 
         
