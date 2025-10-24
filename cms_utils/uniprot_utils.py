@@ -5,11 +5,11 @@ import sys
 import multiprocessing
 import warnings
 
-#import cache_manager
-#from well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
+import cache_manager
+from well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
 
-from cms_utils import cache_manager
-from cms_utils.well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
+#from cms_utils import cache_manager
+#from cms_utils.well_studied_kinase_utils import get_well_studied_human_kinase_ids, get_domain_seq_from_id
 
 entities = ['estn_to_uniprot', 'uniprot_to_seq', 'uniprot_to_domain_seq']
 
