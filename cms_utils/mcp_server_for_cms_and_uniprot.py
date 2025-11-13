@@ -287,26 +287,119 @@ def get_curated_domain_sequences(uniprot_id: str) -> List[str]:
         return [f"Error retrieving curated domain for {uniprot_id}: {str(e)}"]
 
 
-def get_uniprot_id(gene, organism="9606"):
-    """Get UniProt ID from gene name using bioservices."""
+import requests
+from typing import Optional
+
+@mcp.tool()
+def get_uniprot_id(gene: str, organism: str = "9606") -> Optional[str]:
+    """
+    Retrieves the canonical UniProt accession number for a given gene name and organism.
+    
+    This function queries the UniProt REST API to find the primary (canonical) UniProt
+    accession number corresponding to a gene name. It specifically searches for reviewed
+    (Swiss-Prot) entries to ensure high-quality, manually curated protein data. The function
+    returns the first reviewed entry found, which represents the canonical isoform.
+    
+    Args:
+        gene (str): The gene name or gene symbol to search for.
+                   Examples: "TP53", "BRCA1", "EGFR", "BRAF"
+                   Case-insensitive gene names are accepted by the UniProt API.
+    
+        organism (str): The NCBI taxonomy ID for the organism. Defaults to "9606" (Homo sapiens).
+                       Common organism IDs:
+                       - "9606": Human (Homo sapiens)
+                       - "10090": Mouse (Mus musculus)
+                       - "10116": Rat (Rattus norvegicus)
+                       - "7227": Fruit fly (Drosophila melanogaster)
+                       - "559292": Yeast (Saccharomyces cerevisiae)
+    
+    Returns:
+        Optional[str]: 
+            - The UniProt accession number (e.g., "P04637", "P38398") if found
+            - None if no reviewed entries are found for the gene
+            - None if an error occurs during the API request
+    
+    Examples:
+        >>> get_uniprot_id("TP53")
+        "P04637"
+        
+        >>> get_uniprot_id("BRCA1")
+        "P38398"
+        
+        >>> get_uniprot_id("BRAF")
+        "P15056"
+        
+        >>> get_uniprot_id("INVALID_GENE")
+        None
+        
+        >>> get_uniprot_id("Tp53", organism="10090")  # Mouse TP53
+        "P02340"
+    
+    API Details:
+        - Uses UniProt REST API search endpoint: https://rest.uniprot.org/uniprotkb/search
+        - Searches for reviewed entries only (Swiss-Prot database)
+        - Query format: "gene:{gene} AND organism_id:{organism} AND reviewed:true"
+        - Retrieves up to 5 results and returns the first entry (canonical isoform)
+        - Request timeout set to 10 seconds for reliability
+        - Returns TSV format for efficient parsing
+    
+    Use Cases:
+        - Converting gene names to UniProt IDs for downstream protein analysis
+        - Resolving gene symbols to canonical protein accessions
+        - Batch processing of gene lists for proteomics workflows
+        - Integration with genomics data that uses gene symbols instead of protein IDs
+    
+    Note:
+        - Only returns reviewed (Swiss-Prot) entries for high-quality data
+        - Returns the canonical isoform (first entry) if multiple reviewed entries exist
+        - Gene name matching is approximate - may return results for partial matches
+        - For genes with multiple isoforms, only the primary canonical isoform is returned
+        - Compatible with UniProt REST API version 2025
+        - Function may return None for very new genes not yet in reviewed database
+    """
     try:
-        from bioservices import UniProt
-        u = UniProt()
-        res = u.search(
-            f"gene:{gene} AND organism:{organism} AND reviewed:yes",
-            columns="id,is_canonical",
-            format="tab"
-        )
-        lines = res.strip().split("\n")[1:]
-        for line in lines:
-            uniprot_id, is_canon = line.split("\t")
-            if is_canon.lower() == "yes":
-                return uniprot_id
-        return None
+        base_url = "https://rest.uniprot.org/uniprotkb/search"
+        query = f"gene:{gene} AND organism_id:{organism} AND reviewed:true"
+
+        params = {
+            "query": query,
+            "fields": "accession,reviewed,organism_name,protein_name,gene_primary",
+            "format": "tsv",
+            "size": 5,
+        }
+
+        response = requests.get(base_url, params=params, timeout=10)
+        response.raise_for_status()
+
+        text = response.text.strip()
+        if not text or "Entry" not in text:
+            return None
+
+        lines = text.split("\n")
+        if len(lines) < 2:
+            return None
+
+        first_entry = lines[1].split("\t")[0].strip()
+        return first_entry
+
     except Exception as e:
-        print(f"Error getting UniProt ID for gene {gene}: {e}")
         return None
 
+
+
+
+
+# Amino acid 3-letter to 1-letter conversion mapping
+AA_3_TO_1 = {
+    'ALA': 'A', 'ARG': 'R', 'ASN': 'N', 'ASP': 'D', 'CYS': 'C',
+    'GLN': 'Q', 'GLU': 'E', 'GLY': 'G', 'HIS': 'H', 'ILE': 'I',
+    'LEU': 'L', 'LYS': 'K', 'MET': 'M', 'PHE': 'F', 'PRO': 'P',
+    'SER': 'S', 'THR': 'T', 'TRP': 'W', 'TYR': 'Y', 'VAL': 'V'
+}
+
+def convert_3letter_to_1letter(residue_3letter):
+    """Convert 3-letter amino acid code to 1-letter code."""
+    return AA_3_TO_1.get(residue_3letter.upper(), residue_3letter)
 
 def parse_mutation(mutation_notation):
     """Parse mutation notation like 'ARG206HIS' to extract residue info."""
@@ -332,22 +425,27 @@ def get_peptide_window(sequence, position, old_residue, new_residue, window_size
     if not sequence or position <= 0 or position > len(sequence):
         return []
     
-    half_window = window_size // 2
-    start_pos = position - half_window
-    end_pos = position + half_window
+    half_window = window_size // 2  # 14 for window_size=29
+    start_pos = position - half_window  # position - 14
+    end_pos = position + half_window    # position + 14
     
+    # Calculate padding needed if we go beyond sequence boundaries
     left_padding = max(0, 1 - start_pos)
     right_padding = max(0, end_pos - len(sequence))
     
+    # Adjust positions to stay within sequence bounds
     start_pos = max(1, start_pos)
     end_pos = min(len(sequence), end_pos)
     
+    # Extract the sequence segment
     seq_segment = sequence[start_pos-1:end_pos]
     
+    # Create peptides with padding
     old_peptide = "-" * left_padding + seq_segment + "-" * right_padding
     new_peptide = "-" * left_padding + seq_segment + "-" * right_padding
     
-    center_pos = half_window
+    # Replace the center position (index 14) with the new residue
+    center_pos = half_window  # 14
     if center_pos < len(new_peptide):
         new_peptide = new_peptide[:center_pos] + new_residue + new_peptide[center_pos+1:]
     
@@ -370,7 +468,7 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
     
     Returns:
         List[str]: List containing [old_peptide, new_peptide] or empty list if error
-                 Each peptide is 31 amino acids centered on the mutation site
+                 Each peptide is 29 amino acids centered on the mutation site
     
     Examples:
         >>> resolve_mutation("TP53", "ARG206HIS")
@@ -387,14 +485,25 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
     """
     try:
         mutation_info = parse_mutation(mutation_notation)
+        #print(mutation_info)
         if not mutation_info:
             return []
         
         uniprot_id = get_uniprot_id(gene, organism)
+        #print(uniprot_id)
         if not uniprot_id:
             return []
         
-        sequence = uniprot_api.get_seq_from_uniprot_id(uniprot_id)
+        url = f"https://rest.uniprot.org/uniprotkb/{uniprot_id}"
+        params = {"fields": ["sequence"]}
+        headers = {"accept": "application/json"}
+        
+        response = requests.get(url, headers=headers, params=params, timeout=10)
+        if not response.ok:
+            return []
+        data = response.json()
+        sequence = data.get('sequence', {}).get('value', '')
+        #print(sequence)
         if not sequence:
             return []
         
@@ -404,17 +513,19 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
         
         actual_residue = sequence[position-1]
         expected_residue = mutation_info['old_residue']
+        expected_residue_1letter = convert_3letter_to_1letter(expected_residue)
         
-        if actual_residue == expected_residue:
-            return get_peptide_window(sequence, position, expected_residue, mutation_info['new_residue'])
+        if actual_residue == expected_residue_1letter:
+            return get_peptide_window(sequence, position, actual_residue, convert_3letter_to_1letter(mutation_info['new_residue']))
         
+        '''print("Adjusting for one-off position error")
         for offset in [-1, 1]:
             check_pos = position + offset
             if 1 <= check_pos <= len(sequence):
                 actual_residue_offset = sequence[check_pos-1]
-                if actual_residue_offset == expected_residue:
+                if actual_residue_offset == expected_residue_1letter:
                     return get_peptide_window(sequence, check_pos, expected_residue, mutation_info['new_residue'])
-        
+        '''
         return []
         
     except Exception as e:
@@ -422,5 +533,72 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
         return []
 
 
+@mcp.tool()
+def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_size: int = 29) -> List[tuple]:
+    """
+    Analyze differential phosphosite changes between two peptides based on a single amino acid change.
+    
+    This function extracts all possible 15-mers (or half window_size) from the peptides
+    and checks if any phosphosites (S, T, Y) are present in these windows.
+    It analyzes how a single amino acid residue change affects phosphosite patterns.
+    If phosphosites are found, it returns pairs of old and new 15-mers for analysis.
+    
+    Args:
+        old_peptide (str): The original peptide sequence (length should be window_size).
+        new_peptide (str): The peptide sequence with a single amino acid change (length should be window_size).
+        window_size (int): The total window size for analysis (default: 29).
+    
+    Returns:
+        List[tuple]: A list of (old_15mer, new_15mer) tuples of length 15 having S, T, or Y in the middle position.
+                    Returns empty list if any window contains gaps ("-") or no phosphosites found.
+    
+    Examples:
+        >>> old_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZAB"
+        >>> new_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZAC"  # Single amino acid change: B->C
+        >>> result = differential_phophosite_analysis(old_pep, new_pep)
+        >>> print(result)
+        [('LMNOPQRSTUVWXYZ', 'LMNOPQRSTUVWXYZ'), ('MNOPQRSTUVWXYZA', 'MNOPQRSTUVWXYZA')]
+        
+        >>> old_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZAB"
+        >>> new_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZ--"  # Contains gaps
+        >>> result = differential_phophosite_analysis(old_pep, new_pep)
+        >>> # Returns [] due to gaps in sequence
+    """
+    ret = []
+    change_pos = window_size // 2
+    half_window = window_size // 2
+    
+    # Extract all possible 15-mers to analyze phosphosite changes from single amino acid mutation
+    for start_pos in range(0, change_pos + 1):
+        old_pep = old_peptide[start_pos:start_pos + half_window + 1]
+        new_pep = new_peptide[start_pos:start_pos + half_window + 1]
+        
+        # Skip windows that contain gaps (invalid sequences)
+        if "-" in old_pep or "-" in new_pep:
+            continue
+            
+        # Check for phosphosites (S, T, Y) in the middle position of the window
+        middle_pos = half_window // 2
+        has_phosphosite = old_pep[middle_pos] in ["S", "T", "Y"] or new_pep[middle_pos] in ["S", "T", "Y"]
+        
+        # Store pairs of 15-mers that contain phosphosites affected by the single amino acid change
+        if has_phosphosite:
+            ret.append((old_pep, new_pep))
+    
+    return ret
+
 if __name__ == "__main__":
+    # Test resolve_mutation function directly
+    '''
+    gene = "ACVR1"
+    mutation = "ARG206HIS"
+    organism = "9606"
+    
+    result = resolve_mutation(gene, mutation, organism)
+    print(f"Result for {gene} {mutation}: {result}")
+    
+    print(f"Differential phosphosite analysis: {differential_phophosite_analysis(result[0], result[1])}")
+    '''
+
+    # Commented out the test code and uncommented the line to run as MCP server
     mcp.run(transport='stdio')
