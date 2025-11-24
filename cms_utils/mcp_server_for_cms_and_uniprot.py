@@ -14,7 +14,7 @@ mcp = FastMCP("UniProt_Tools_server")
 # Global API instance with multiprocessing lock for thread safety
 api_lock = multiprocessing.Lock()
 uniprot_api = UniProtAPI(api_lock)
-
+PHOSPHOSITE_DATA_PATH = '/scratch/rm54254/BioInfo/phosformer/cancer_mutation_study/data/Homo_sapiens.txt'
 
 @mcp.tool()
 def get_protein_sequence(uniprot_id: str) -> str:
@@ -534,23 +534,38 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
 
 
 @mcp.tool()
-def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_size: int = 29) -> List[tuple]:
+def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_size: int = 29, gene: Optional[str] = None, mutation_notation: Optional[str] = None) -> List[tuple]:
     """
     Analyze differential phosphosite changes between two peptides based on a single amino acid change.
     
-    This function extracts all possible 15-mers (or half window_size) from the peptides
+    This function extracts all possible k-mers (or half window_size) from the peptides
     and checks if any phosphosites (S, T, Y) are present in these windows.
     It analyzes how a single amino acid residue change affects phosphosite patterns.
-    If phosphosites are found, it returns pairs of old and new 15-mers for analysis.
+    If phosphosites are found, it returns pairs of old and new k-mers for analysis.
     
     Args:
         old_peptide (str): The original peptide sequence (length should be window_size).
         new_peptide (str): The peptide sequence with a single amino acid change (length should be window_size).
         window_size (int): The total window size for analysis (default: 29).
+        gene (str, optional): Gene name (e.g., "TP53", "BRCA1"). Used to look up UniProt ID and check
+                             phosphosite data. When provided along with mutation_notation, the function
+                             will return comments about whether positions are known phosphosites.
+                             Must be provided together with mutation_notation, or neither should be provided.
+        mutation_notation (str, optional): Mutation in format like "ARG206HIS" (3-letter amino acid codes).
+                                          The format is: OLD_RESIDUE + POSITION + NEW_RESIDUE (e.g., "ARG206HIS"
+                                          means arginine at position 206 is changed to histidine).
+                                          When provided along with gene, enables phosphosite validation
+                                          against the EPSD database.
+                                          Must be provided together with gene, or neither should be provided.
     
     Returns:
-        List[tuple]: A list of (old_15mer, new_15mer) tuples of length 15 having S, T, or Y in the middle position.
-                    Returns empty list if any window contains gaps ("-") or no phosphosites found.
+        List[tuple]: 
+            - If gene and mutation_notation are NOT provided: A list of (old_kmer, new_kmer) tuples of length k
+              having S, T, or Y in the middle position. Returns empty list if any window contains gaps ("-") 
+              or no phosphosites found.
+            - If gene and mutation_notation ARE provided: A list of (old_kmer, new_kmer, comment) tuples where
+              comment describes whether the position is a known phosphosite. Returns empty list if any window 
+              contains gaps ("-") or no phosphosites found.
     
     Examples:
         >>> old_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZAB"
@@ -563,29 +578,160 @@ def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_
         >>> new_pep = "ABCDEFGHIJKLMNOPQRSTUVWXYZ--"  # Contains gaps
         >>> result = differential_phophosite_analysis(old_pep, new_pep)
         >>> # Returns [] due to gaps in sequence
+        
+        >>> # With gene and mutation_notation for phosphosite validation
+        >>> old_pep = "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"
+        >>> new_pep = "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"
+        >>> result = differential_phophosite_analysis(old_pep, new_pep, gene="TP53", mutation_notation="ARG206HIS")
+        >>> print(result)
+        [('...', '...', 'Known phosphosite at position X'), ('...', '...', 'Mutation creates new phosphosite')]
+    
+    Raises:
+        ValueError: If exactly one of gene or mutation_notation is provided (both must be provided together or neither).
     """
+    if (gene is None) != (mutation_notation is None):
+        raise ValueError("gene and mutation_notation must be provided together, or neither should be provided")
+    
     ret = []
     change_pos = window_size // 2
-    half_window = window_size // 2
+    k_mer_size = window_size // 2
+    middle_pos_kmer = k_mer_size // 2
     
-    # Extract all possible 15-mers to analyze phosphosite changes from single amino acid mutation
+    # Parse mutation if provided
+    mutation_pos = None
+    uniprot_id = None
+    phosphosite_data = None
+    
+    if gene and mutation_notation:
+        mutation_info = parse_mutation(mutation_notation)
+        if mutation_info:
+            mutation_pos = mutation_info['position']
+            uniprot_id = get_uniprot_id(gene)
+            if uniprot_id:
+                phosphosite_data = load_phosphosite_data_for_uniprot(uniprot_id)
+    
+    # Extract all possible k-mers to analyze phosphosite changes from single amino acid mutation
     for start_pos in range(0, change_pos + 1):
-        old_pep = old_peptide[start_pos:start_pos + half_window + 1]
-        new_pep = new_peptide[start_pos:start_pos + half_window + 1]
+        old_pep = old_peptide[start_pos:start_pos + k_mer_size + 1]
+        new_pep = new_peptide[start_pos:start_pos + k_mer_size + 1]
         
         # Skip windows that contain gaps (invalid sequences)
         if "-" in old_pep or "-" in new_pep:
             continue
             
         # Check for phosphosites (S, T, Y) in the middle position of the window
-        middle_pos = half_window // 2
-        has_phosphosite = old_pep[middle_pos] in ["S", "T", "Y"] or new_pep[middle_pos] in ["S", "T", "Y"]
+        has_phosphosite = old_pep[middle_pos_kmer] in ["S", "T", "Y"] or new_pep[middle_pos_kmer] in ["S", "T", "Y"]
         
-        # Store pairs of 15-mers that contain phosphosites affected by the single amino acid change
         if has_phosphosite:
-            ret.append((old_pep, new_pep))
+            if gene and mutation_notation and mutation_pos and uniprot_id:
+                left_padding = old_peptide.count("-", 0, change_pos + 1)
+                if left_padding > 0:
+                    # There's padding, so the actual sequence starts at position 1
+                    # Position start_pos in window_size-mer = 1 + (start_pos - left_padding)
+                    protein_pos = 1 + (start_pos + middle_pos_kmer - left_padding)
+                else:
+                    # No padding, direct mapping
+                    protein_pos = mutation_pos - change_pos + start_pos + middle_pos_kmer
+                
+                comment = _get_phosphosite_comment(
+                    protein_pos, mutation_pos, old_pep[middle_pos_kmer], 
+                    new_pep[middle_pos_kmer], phosphosite_data
+                )
+                ret.append((old_pep, new_pep, comment))
+            else:
+                ret.append((old_pep, new_pep))
     
     return ret
+
+
+@mcp.tool()
+def load_phosphosite_data_for_uniprot(uniprot_id: str) -> Dict[int, str]:
+    """
+    Loads phosphosite data for a specific UniProt protein ID from the EPSD database.
+    
+    This function queries the PhosphoSitePlus database (Homo_sapiens.txt) to retrieve
+    all known phosphorylation sites for a given protein. It returns a mapping of
+    protein positions to their corresponding phosphorylatable amino acids (S, T, Y).
+    
+    Args:
+        uniprot_id (str): A valid UniProt accession number (e.g., "Q9Y261", "P12345").
+                         The protein should be present in the PhosphoSitePlus database.
+    
+    Returns:
+        Dict[int, str]: A dictionary mapping protein positions (1-indexed) to amino acid
+                       codes. Only includes positions with phosphorylatable residues
+                       (serine, threonine, or tyrosine).
+                       Returns an empty dictionary if no phosphosites are found or if
+                       the UniProt ID is not in the database.
+    
+    Examples:
+        >>> load_phosphosite_data_for_uniprot("P04637")  # TP53
+        {15: 'S', 20: 'S', 33: 'S', 37: 'S', 46: 'S', ...}
+        
+        >>> load_phosphosite_data_for_uniprot("INVALID_ID")
+        {}
+    
+    Data Source:
+        - PhosphoSitePlus database: Homo_sapiens.txt
+        - Contains experimentally validated phosphorylation sites
+        - Includes only serine (S), threonine (T), and tyrosine (Y) residues
+    
+    Processing Details:
+        - Uses grep to efficiently search the database file
+        - Timeout set to 30 seconds for large database queries
+        - Filters results to include only S, T, Y residues
+        - Returns positions as 1-indexed integers matching protein sequence numbering
+    
+    Use Cases:
+        - Validating known phosphosites in mutation analysis
+        - Identifying phosphorylation sites affected by mutations
+        - Cross-referencing experimental phosphoproteomics data
+        - Quality control for phosphosite predictions
+    
+    Note:
+        - Database file path is configured globally (PHOSPHOSITE_DATA_PATH)
+        - Only returns positions with experimentally validated phosphorylation
+        - Empty results may indicate the protein is not in the database or has no known phosphosites
+        - Function is optimized for fast lookups using command-line grep
+    """
+    phosphosite_map = {}
+    import subprocess
+    result = subprocess.run(
+        ['grep', f'\t{uniprot_id}\t', PHOSPHOSITE_DATA_PATH],
+        capture_output=True, text=True, timeout=30
+    )
+    if result.returncode == 0:
+        for line in result.stdout.strip().split('\n'):
+            if not line:
+                continue
+            parts = line.strip().split('\t')
+            if len(parts) >= 4 and parts[1] == uniprot_id:
+                pos = int(parts[3])
+                aa = parts[2]
+                if aa in ["S", "T", "Y"]:
+                    phosphosite_map[pos] = aa
+    return phosphosite_map
+
+
+def _get_phosphosite_comment(protein_pos: int, mutation_pos: int, old_aa: str, new_aa: str, phosphosite_data: Optional[Dict[int, str]]) -> str:
+    """Generate comment about phosphosite status for a given position."""
+    if phosphosite_data is None:
+        return "no evidence of phosphosite in the EPSD database"
+    
+    if protein_pos == mutation_pos:
+        # Case 2: This position is mutated
+        if old_aa in ["S", "T", "Y"] and protein_pos in phosphosite_data:
+            return f"Position {protein_pos} was a proven phosphosite ({old_aa}) in the EPSD database before mutation"
+        elif new_aa in ["S", "T", "Y"]:
+            return f"Mutation creates a new phosphosite at position {protein_pos} ({new_aa})"
+        else:
+            return f"No evidence of phosphorylation at position {protein_pos} in the EPSD database before mutation"
+    else:
+        # Case 1: Mutation did not happen at this site
+        if protein_pos in phosphosite_data:
+            return f"Known phosphosite at position {protein_pos} in the EPSD database"
+        else:
+            return f"No evidence of phosphorylation at position {protein_pos} in the EPSD database"
 
 if __name__ == "__main__":
     # Test resolve_mutation function directly
@@ -598,7 +744,23 @@ if __name__ == "__main__":
     print(f"Result for {gene} {mutation}: {result}")
     
     print(f"Differential phosphosite analysis: {differential_phophosite_analysis(result[0], result[1])}")
+    
+    
+    # Test for CDKL5 (UniProt O76039) • Variant: Cys291Tyr (C291Y)
+    gene = "CDKL5"
+    mutation = "CYS291TYR"
+    organism = "9606"
+    
+    print(f"\nTesting {gene} {mutation} (UniProt O76039)")
+    result = resolve_mutation(gene, mutation, organism)
+    print(f"Result for {gene} {mutation}: {result}")
+    
+    if result:
+        print(f"\nDifferential phosphosite analysis:")
+        analysis_result = differential_phophosite_analysis(result[0], result[1], gene=gene, mutation_notation=mutation)
+        print(f"Analysis result: {analysis_result}")
+    else:
+        print("Failed to resolve mutation")
     '''
-
-    # Commented out the test code and uncommented the line to run as MCP server
+    
     mcp.run(transport='stdio')
