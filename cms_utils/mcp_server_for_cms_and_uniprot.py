@@ -419,6 +419,24 @@ def parse_mutation(mutation_notation):
         'new_residue': new_residue
     }
 
+def parse_mutation_1letter(mutation_notation):
+    """Parse mutation notation like 'R206H' to extract residue info (1-letter codes)."""
+    pattern = r'^([A-Z])(\d+)([A-Z])$'
+    match = re.match(pattern, mutation_notation.upper())
+    
+    if not match:
+        return None
+    
+    old_residue = match.group(1)
+    position = int(match.group(2))
+    new_residue = match.group(3)
+    
+    return {
+        'old_residue': old_residue,
+        'position': position,
+        'new_residue': new_residue
+    }
+
 
 def get_peptide_window(sequence, position, old_residue, new_residue, window_size=29):
     """Extract peptide window centered on the mutation position."""
@@ -534,6 +552,85 @@ def resolve_mutation(gene: str, mutation_notation: str, organism: str = "9606") 
 
 
 @mcp.tool()
+def resolve_mutation_for_cosmic(ensembl_transcript: str, mutation_notation: str, organism: str = "9606") -> List[str]:
+    """
+    Resolve a mutation to get peptide windows for analysis using Ensembl transcript ID.
+    
+    This function takes an Ensembl transcript ID and mutation notation (like "R206H" with 1-letter codes)
+    and returns peptide windows centered on the mutation site. It first maps the Ensembl transcript
+    to a UniProt ID, then retrieves the sequence and processes the mutation.
+    
+    Args:
+        ensembl_transcript (str): Ensembl transcript ID (e.g., "ENST00000221978" or "ENST00000221978.2").
+                                 Version numbers (e.g., ".2") are automatically stripped if present.
+        mutation_notation (str): Mutation in format like "R206H" (1-letter amino acid codes)
+        organism (str): NCBI organism ID, defaults to "9606" (human)
+    
+    Returns:
+        List[str]: List containing [old_peptide, new_peptide] or empty list if error
+                 Each peptide is 29 amino acids centered on the mutation site
+    
+    Examples:
+        >>> resolve_mutation_for_cosmic("ENST00000221978", "R206H")
+        ["---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---",
+         "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"]
+        
+        >>> resolve_mutation_for_cosmic("ENST00000221978.2", "R206H")
+        ["---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---",
+         "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"]
+        
+        >>> resolve_mutation_for_cosmic("ENST00000000000", "R206H")
+        []
+    
+    Note:
+        - Version numbers in Ensembl transcript IDs (e.g., ".2") are automatically stripped
+        - Returns empty list for invalid mutations or missing transcripts
+        - Peptide windows are padded with "-" if extending beyond sequence boundaries
+        - Uses 1-letter amino acid codes (A, R, N, D, C, Q, E, G, H, I, L, K, M, F, P, S, T, W, Y, V)
+    """
+    try:
+        ensembl_transcript = ensembl_transcript.split('.')[0]
+        
+        mutation_info = parse_mutation_1letter(mutation_notation)
+        if not mutation_info:
+            return []
+        
+        uniprot_mapping = get_uniprot_ids_from_ensembl_transcripts([ensembl_transcript])
+        uniprot_id = uniprot_mapping.get(ensembl_transcript)
+        
+        if not uniprot_id or uniprot_id == "Invalid":
+            return []
+        
+        url = f"https://rest.uniprot.org/uniprotkb/{uniprot_id}"
+        params = {"fields": ["sequence"]}
+        headers = {"accept": "application/json"}
+        
+        response = requests.get(url, headers=headers, params=params, timeout=10)
+        if not response.ok:
+            return []
+        data = response.json()
+        sequence = data.get('sequence', {}).get('value', '')
+        if not sequence:
+            return []
+        
+        position = mutation_info['position']
+        if position > len(sequence):
+            return []
+        
+        actual_residue = sequence[position-1]
+        expected_residue = mutation_info['old_residue']
+        
+        if actual_residue == expected_residue:
+            return get_peptide_window(sequence, position, actual_residue, mutation_info['new_residue'])
+        
+        return []
+        
+    except Exception as e:
+        print(f"Error resolving mutation {mutation_notation} for transcript {ensembl_transcript}: {e}")
+        return []
+
+
+@mcp.tool()
 def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_size: int = 29, gene: Optional[str] = None, mutation_notation: Optional[str] = None) -> List[tuple]:
     """
     Analyze differential phosphosite changes between two peptides based on a single amino acid change.
@@ -551,9 +648,10 @@ def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_
                              phosphosite data. When provided along with mutation_notation, the function
                              will return comments about whether positions are known phosphosites.
                              Must be provided together with mutation_notation, or neither should be provided.
-        mutation_notation (str, optional): Mutation in format like "ARG206HIS" (3-letter amino acid codes).
+        mutation_notation (str, optional): Mutation in format like "ARG206HIS" (3-letter amino acid codes)
+                                          or "R206H" (1-letter amino acid codes).
                                           The format is: OLD_RESIDUE + POSITION + NEW_RESIDUE (e.g., "ARG206HIS"
-                                          means arginine at position 206 is changed to histidine).
+                                          or "R206H" means arginine at position 206 is changed to histidine).
                                           When provided along with gene, enables phosphosite validation
                                           against the EPSD database.
                                           Must be provided together with gene, or neither should be provided.
@@ -579,10 +677,15 @@ def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_
         >>> result = differential_phophosite_analysis(old_pep, new_pep)
         >>> # Returns [] due to gaps in sequence
         
-        >>> # With gene and mutation_notation for phosphosite validation
+        >>> # With gene and mutation_notation for phosphosite validation (3-letter code)
         >>> old_pep = "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"
         >>> new_pep = "---MAEGEITTFTALTEKFNLPPGNYKKPKLLYCSNGGHFLRILPDGTVDGTRDRSDQHIQLQLSAES---"
         >>> result = differential_phophosite_analysis(old_pep, new_pep, gene="TP53", mutation_notation="ARG206HIS")
+        >>> print(result)
+        [('...', '...', 'Known phosphosite at position X'), ('...', '...', 'Mutation creates new phosphosite')]
+        
+        >>> # With gene and mutation_notation for phosphosite validation (1-letter code)
+        >>> result = differential_phophosite_analysis(old_pep, new_pep, gene="TP53", mutation_notation="R206H")
         >>> print(result)
         [('...', '...', 'Known phosphosite at position X'), ('...', '...', 'Mutation creates new phosphosite')]
     
@@ -604,6 +707,8 @@ def differential_phophosite_analysis(old_peptide: str, new_peptide: str, window_
     
     if gene and mutation_notation:
         mutation_info = parse_mutation(mutation_notation)
+        if not mutation_info:
+            mutation_info = parse_mutation_1letter(mutation_notation)
         if mutation_info:
             mutation_pos = mutation_info['position']
             uniprot_id = get_uniprot_id(gene)
